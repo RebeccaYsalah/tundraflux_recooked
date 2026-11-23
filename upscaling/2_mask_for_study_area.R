@@ -28,6 +28,7 @@ source(here("config.R"))
 #SOC_crs3995 <- rast("data_in/SOCC30_circumpolar_crs3995.tif")
 SOC_crs4326 <- rast(file.path(data_dir, "SOCC30_circumpolar_crs3995.tif")) # we don't have that file. Would have to download it from SoilGrids and do some preprocessing that is not given.
 
+
 # set soil to 3995
 # crs3995 <- crs(SOC_crs3995) # did not work, maybe because of different file
 crs3995 <- "EPSG:3995"
@@ -63,6 +64,8 @@ land_mask_crs3995 <-  project(land_mask, SOC_crs3995_ext)
 # new:
 plot(land_mask_crs3995, main = "Land Mask")
 
+writeRaster(x = land_mask_crs3995,
+            filename = file.path(output_data_dir,"land_mask_crs3995.tif"), gdal="COMPRESS=LZW",overwrite=T)
 
 # tundra mask
 #-------------------------------------------------------------------------------
@@ -111,8 +114,18 @@ writeRaster(x = maskTundraAlpine,
             filename = file.path(output_data_dir, "maskTundraAlpine_crs3995.tif"), gdal="COMPRESS=LZW",overwrite=T)
 
 # project to wgs84
+#-------------------------------------------------------------------------------
+# CHANGES: only using project gave empty raster
+# maskTundraAlpine_crsWGS84 <- project(maskTundraAlpine, "EPSG:4326")
+# use a template with the wanted extent instead
+tmpl <- crop(SOC_crs4326, ext(-180, 180, 34, 90), snap = "in")
+ext(tmpl)   
 
-maskTundraAlpine_crsWGS84 <- project(maskTundraAlpine, "EPSG:4326")
+maskTundraAlpine_crsWGS84 <- project(maskTundraAlpine, tmpl, method = "near")
+
+
+# New: Plot
+plot(maskTundraAlpine_crsWGS84)
 
 writeRaster(x = maskTundraAlpine_crsWGS84,
             filename = file.path(output_data_dir,"maskTundraAlpine_crs4326.tif"), gdal="COMPRESS=LZW",overwrite=T)

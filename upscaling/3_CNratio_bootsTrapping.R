@@ -67,10 +67,10 @@ curve(coef(cnCorr) * x, lty = 1, lwd = 2, add = TRUE)
 save(boots, file = file.path(output_data_dir, "CNboots.rdata")) # CHANGED to match our data structure
 
 # Plot the validation scatterplot
-validation <- ggscatter(dfCO2, x = "CN_Min_CTL", y = "CN_calc",
+validation <- ggscatter(dfCO2, x = "CN_calc", y = "CN_Min_CTL", # CHANGED: x & y-axis to match the other plots
                         add = "reg.line", conf.int = TRUE,
                         cor.coef = TRUE, cor.method = "pearson",
-                        xlab = "Observed Value", ylab = "Downscaled Value") +
+                        xlab = "Downscaled Value", ylab = "Observed Value") + # CHANGED: x & y-axis to match the other plots
   geom_abline(intercept = 0, slope = 1) +
   xlim(0, 35) + ylim(0, 35)
 validation
@@ -146,7 +146,7 @@ p_CN_SOC_hull <- p_CN_SOC +
   geom_path(data = h_df, aes(x1, y1), color = "blue") +
   coord_cartesian(ylim = c(0, ylim), xlim = c(0, xlim))
 
-ggsave(plot = p_CN_SOC_hull, filename = "figures/SOC_CN_scatter_hull.pdf")
+ggsave(plot = p_CN_SOC_hull, filename = file.path(output_data_dir, "figures/SOC_CN_scatter_hull.pdf")) # CHANGED to fit our data structure
 
 # Count the number of points inside the convex hull
 p_grid <- cbind(gridTN_SOC$TN, gridTN_SOC$CN)
