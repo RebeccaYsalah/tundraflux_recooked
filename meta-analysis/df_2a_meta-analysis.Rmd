@@ -53,19 +53,19 @@ df$Country<-as.factor(df$Country)
 #reorder Exp_ID alphabetically - then numerically
 df$Exp_ID = factor(df$Exp_ID,levels(df$Exp_ID)[c(1:26, 30:33, 27:29, 34:46, 51:56, 47:50)])
 #doublecheck
-# levels(df$Exp_ID)
-# levels(df$Dataset_ID)
+levels(df$Exp_ID)
+levels(df$Dataset_ID)
 
 #rearrange Dataset_ID similar
 df <- df   %>% arrange(Exp_ID)
 df$Dataset_ID<-as.factor(df$Dataset_ID)
 df$Dataset_ID <- fct_inorder(df$Dataset_ID)
-# levels(df$Dataset_ID)
+levels(df$Dataset_ID)
 
 
 #model without CAR structure (temp autocorr)
 df$Year<-as.factor(df$Year)
-# str(df$Year)
+str(df$Year)
 
 # CHANGE -----------------------------------
 
@@ -87,15 +87,43 @@ summary(model1)
 
 #model with CAR structure (temp autocorr)
 df$Year<-as.numeric(as.character(df$Year))
-# str(df$Year)
+str(df$Year)
 
-model2 <- rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df)
+#model2 <- rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df)
+# CHANGES: again without observation ID
+model2 <- rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, random=list(~ 1 |  Exp_ID , ~ Year |  Exp_ID ), struct="CAR", data=df)
+
 summary(model2)
 
 
 #comparison
 anova.rma(model2,model1)
 
+### Comment by Bexs:
+# Carsten told us models can only be compared if the random effects don't change. Here only the fixed effects stay the same, but random effects change between model1 and model2.
+# We do have a high temporal auto-correlation rho = 0.92 in model2.
+# Claude also pointed out that our model treats sampling variances as independent, which is not the case. Sampling errors are correlated within each plot and shouldnt be treated as independent. Model could be improved by giving the model a variance-covariance matrix instead of the vector of variances (Hedges_SMD_VARIANCE). The problem is: its not so simple to do that and I dont understand it well enough. Here is what claude suggested:
+
+V <- vcalc(vi      = Hedges_SMD_VARIANCE,
+           cluster = Exp_ID,        # only rows within one experiment correlate
+           time1   = Year,
+           time2   = Year,
+           grp1    = Treatment.x, # CTL
+           grp2    = Treatment.y, # OTC
+           w1      = SS_CTL,        # sample sizes, used to scale covariances
+           w2      = SS_OTC,
+           rho     = 0,             # OTC and CTL plots are different plots
+           phi     = 0.6,           # same plots, different years (assumed)
+           data    = df)
+
+model2.2 <- rma.mv(Hedges_SMD, V,
+                 random = list(~ 1 | Exp_ID, ~ Year | Exp_ID),
+                 struct = "CAR", data = df)
+summary(model2.2)
+
+# Does not change much
+# The practical problem: you do not know phi. Papers rarely report it.
+# Estimate it from raw data if you have plot-level measurements for several experiments: compute the plot-level correlation between years and use that.
 ```
 
 ###Ratio Of Means ROM
@@ -167,7 +195,7 @@ funnel(model2, main="funnel plot Hedges SMD")
 
 funnel(model2, yaxis="seinv")
 
-# profile(model2, sigma2=1)
+profile(model2, sigma2=1)
 
 qqnorm(resid(model2),    ylab="Standardized Residuals",  xlab="Normal Scores",    main="Metamodel Hedges SMD") 
 
@@ -191,7 +219,7 @@ anova.rma(model2,model1) #significant improvement
 
 #a) general checks
 
-funnel(model4, main="funnel plot Hedges SMD")
+metafor::funnel(model4, main="funnel plot Hedges SMD")
 
 funnel(model4, yaxis="seinv")
 
@@ -254,11 +282,18 @@ dfsub <- df  %>% dplyr::filter(Exp_ID != "GRE_6")
 dfsub <- dfsub  %>% dplyr::filter(Exp_ID != "ALA_1")
 
 #including the big datasets - main meta-analysis in manuscript
-model1_robust <-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df)
+# model1_robust <-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df)
+
+# Again without Observation ID
+model1_robust <-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, random=list(~ 1 |  Exp_ID , ~ Year |  Exp_ID ), struct="CAR", data=df)
+
 summary(model1_robust)
 
 #excluding the big datasets - supplementary check: big difference?
-model2_robust <- rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=dfsub)
+# model2_robust <- rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=dfsub)
+# Again without Observation ID
+model2_robust <- rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, random=list(~ 1 |  Exp_ID , ~ Year |  Exp_ID ), struct="CAR", data=dfsub)
+
 summary(model2_robust)
 ```
 
@@ -431,5 +466,14 @@ ggplot() +
 dev.off()
 
 
+```
+# ADDED ANALYSIS by Bex
+```{r Auto-Correlation investigation, echo=FALSE,warning=FALSE}
+
+# Checking auto-correlation
+#method 1 - acf cholesky
+par(mfrow = c(1, 2))
+acf(resid(model1, type="cholesky")) #should show temporal AC
+acf(resid(model4, type="cholesky")) #should show decreased/no temporal AC
 ```
 
