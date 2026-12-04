@@ -501,6 +501,79 @@ diff(x$Year)
 acf(x$r, lag.max = floor(nrow(x) / 2),
     main = paste("Residual ACF:", site))
 ```
+
+```{r randomly pick one year per dataset}
+
+# As carsten suggested: pick one year and run model
+# Subsampling as a useful sensitivity analysis. Repeat it 1000 times (draw one year per site randomly), fit a simple model (rma.mv(yi, vi, random = ~1 | Exp_ID)), and look at the distribution of estimates. If the mean of that distribution is close to 0.57, you have shown the result is not driven by the many-year sites.
+
+
+set.seed(42)
+n_rep <- 1000
+
+# row indices per experiment
+idx <- split(seq_len(nrow(df)), df$Exp_ID)
+
+# create empty df for our estimates
+res <- data.frame(est = rep(NA_real_, n_rep),
+                  se  = NA_real_,
+                  tau2 = NA_real_)
+
+# basically a bootstrep
+for (i in seq_len(n_rep)) {
+  # draw one row (= one year) per experiment
+  pick <- sapply(idx, function(ix) ix[sample.int(length(ix), 1)])
+  sub  <- df[pick, ]
+  
+  fit <- tryCatch(
+    rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE,
+           random = ~ 1 | Exp_ID, data = sub),
+    error = function(e) NULL
+  )
+  if (!is.null(fit)) {
+    res$est[i]  <- coef(fit)
+    res$se[i]   <- fit$se
+    res$tau2[i] <- fit$sigma2
+  }
+}
+
+sum(is.na(res$est))   # number of failed fits (should be 0 or very few)
+
+```
+
+```{r summarize statistics}
+
+# Summarize the distribution
+
+c(mean   = mean(res$est, na.rm = TRUE),
+  sd     = sd(res$est, na.rm = TRUE),
+  q2.5   = quantile(res$est, 0.025, na.rm = TRUE),
+  q97.5  = quantile(res$est, 0.975, na.rm = TRUE),
+  mean_se   = mean(res$se, na.rm = TRUE),
+  mean_tau2 = mean(res$tau2, na.rm = TRUE))
+
+# overall CI that includes both within-fit uncertainty and the year-choice
+# variability (Rubin's rules style)
+m  <- mean(res$est, na.rm = TRUE)
+W  <- mean(res$se^2, na.rm = TRUE)       # average within-fit variance
+B  <- var(res$est, na.rm = TRUE)         # variability caused by which year was drawn
+se_tot <- sqrt(W + B)
+c(estimate = m, ci.lb = m - 1.96 * se_tot, ci.ub = m + 1.96 * se_tot)
+```
+
+```{r plot bootstrapped estimates}
+
+hist(res$est, breaks = 30, col = "grey80", border = "white",
+     xlab = "Pooled SMD (one random year per experiment)",
+     main = "Subsampling sensitivity analysis")
+abline(v = mean(res$est, na.rm = TRUE), lwd = 2)                 # subsampling mean
+abline(v = coef(model1), col = "red", lwd = 2, lty = 2)          # full-data CAR model
+abline(v = quantile(res$est, c(0.025, 0.975), na.rm = TRUE), lty = 3)
+legend("topright", c("Subsampling mean", "Full model"),
+       col = c("black", "red"), lty = c(1, 2), lwd = 2, bty = "n")
+```
+
+
 ```{r Plot raw effect sizes over time}
 
 # To see the change in effect size (SMDs) over the course of each experiment. Red line is the overal mean effect the model predicted
