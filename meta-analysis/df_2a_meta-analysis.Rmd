@@ -512,25 +512,26 @@ set.seed(42)
 n_rep <- 1000
 
 # row indices per experiment
-idx <- split(seq_len(nrow(df)), df$Exp_ID)
+idx <- split(seq_len(nrow(df)), df$Exp_ID) # groups row numbers per Experiment (n = 56)
 
 # create empty df for our estimates
 res <- data.frame(est = rep(NA_real_, n_rep),
                   se  = NA_real_,
                   tau2 = NA_real_)
 
-# basically a bootstrep
+# basically a bootstrap
 for (i in seq_len(n_rep)) {
   # draw one row (= one year) per experiment
   pick <- sapply(idx, function(ix) ix[sample.int(length(ix), 1)])
+  # subset the whole dataset
   sub  <- df[pick, ]
   
   fit <- tryCatch(
-    rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE,
+    rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, # fit model1 withozt years as random effect
            random = ~ 1 | Exp_ID, data = sub),
     error = function(e) NULL
   )
-  if (!is.null(fit)) {
+  if (!is.null(fit)) { # fill our empty df with model estimates for each subset
     res$est[i]  <- coef(fit)
     res$se[i]   <- fit$se
     res$tau2[i] <- fit$sigma2
