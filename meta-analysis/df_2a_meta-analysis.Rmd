@@ -25,6 +25,7 @@ library("esc")
 library("effsize")
 library("nlme") 
 library("metafor")
+library("clubSandwich") # CHANGES: added
 
 library(here)  # CHANGES: added
 source(here("config.R"))  # CHANGES: added
@@ -94,13 +95,26 @@ str(df$Year)
 model2 <- rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, random=list(~ 1 |  Exp_ID , ~ Year |  Exp_ID ), struct="CAR", data=df)
 
 summary(model2)
+# Comment by Bex: Important result: We do have a high temporal auto-correlation rho = 0.92 in model2.
 
+### CHANGES: -------------------------------------------------------------------
+# Comment by Claude: 
+# Possible Misspecification of model2. CAR assumes a single decay rate (rho) for all sites. Some sites may have strong persistence, others none. Cluster-robust inference guards against this:
+
+robust(model2, cluster = df$Exp_ID, clubSandwich = TRUE)
+# robust() takes your fitted model and keeps everything unchanged except the standard errors, tests and confidence intervals. The point estimate, the variance components (tau², rho) and the fit statistics stay exactly as in model2. The SEs are recomputed with a cluster-robust ("sandwich") estimator, treating each Exp_ID as an independent cluster. clubSandwich = TRUE uses the CR2 small-sample correction with Satterthwaite degrees of freedom, which is the right choice with a moderate number of clusters (you have about 56).
+
+# Result: stays the same compared to the summary of model2. So all fine: your random-effects structure, V matrix and CAR capture the dependence well, and the conclusions are not sensitive to the structure you chose. -> The robust CI is the one to report
+
+### ----------------------------------------------------------------------------
 
 #comparison
 anova.rma(model2,model1)
+# Comment by Bex: Carsten told us models can only be compared if the random effects don't change. 
+# Here only the fixed effects stay the same, but random effects change between model1 and model2.
 
-### Comment by Bexs:
-# Carsten told us models can only be compared if the random effects don't change. Here only the fixed effects stay the same, but random effects change between model1 and model2.
+
+### Comment by Bexs:------------------------------------------------------------
 # We do have a high temporal auto-correlation rho = 0.92 in model2.
 # Claude also pointed out that our model treats sampling variances as independent, which is not the case. Sampling errors are correlated within each plot and shouldnt be treated as independent. Model could be improved by giving the model a variance-covariance matrix instead of the vector of variances (Hedges_SMD_VARIANCE). The problem is: its not so simple to do that and I dont understand it well enough. Here is what claude suggested:
 
@@ -124,6 +138,7 @@ summary(model2.2)
 # Does not change much
 # The practical problem: you do not know phi. Papers rarely report it.
 # Estimate it from raw data if you have plot-level measurements for several experiments: compute the plot-level correlation between years and use that.
+###-----------------------------------------------------------------------------
 ```
 
 ###Ratio Of Means ROM
@@ -470,10 +485,61 @@ dev.off()
 # ADDED ANALYSIS by Bex
 ```{r Auto-Correlation investigation, echo=FALSE,warning=FALSE}
 
-# Checking auto-correlation
-#method 1 - acf cholesky
-par(mfrow = c(1, 2))
-acf(resid(model1, type="cholesky")) #should show temporal AC
-acf(resid(model4, type="cholesky")) #should show decreased/no temporal AC
+# Checking auto-correlation for those sites with longterm data available.
+r <- resid(model1, type = "cholesky")
+d <- data.frame(Exp_ID = df$Exp_ID, Year = df$Year, r = as.numeric(r))
+
+# autp-correlation for one site
+
+site <- "GRE_6"          # replace with the Exp_ID you want: ALA_1 also makes sense
+x <- d[d$Exp_ID == site, ]
+x <- x[order(x$Year), ]
+
+# check for gaps: all differences should be 1
+diff(x$Year)
+
+acf(x$r, lag.max = floor(nrow(x) / 2),
+    main = paste("Residual ACF:", site))
 ```
+```{r Plot raw effect sizes over time}
+
+# To see the change in effect size (SMDs) over the course of each experiment. Red line is the overal mean effect the model predicted
+site <- "ALA_1"          # replace with your Exp_ID
+x <- df[df$Exp_ID == site, ]
+x <- x[order(x$Year), ]
+
+se <- sqrt(x$Hedges_SMD_VARIANCE)
+
+plot(x$Year, x$Hedges_SMD, type = "b", pch = 16,
+     xlab = "Year", ylab = "Hedges' SMD",
+     main = site,
+     ylim = range(x$Hedges_SMD - 1.96 * se, x$Hedges_SMD + 1.96 * se, 0))
+arrows(x$Year, x$Hedges_SMD - 1.96 * se,
+       x$Year, x$Hedges_SMD + 1.96 * se,
+       angle = 90, code = 3, length = 0.03)
+abline(h = 0, lty = 2)                       # no effect
+abline(h = coef(model2), col = "red", lty = 3)  # overall mean effect
+```
+```{r for all sites}
+
+# get SE for errorbars
+df$se <- sqrt(df$Hedges_SMD_VARIANCE)
+
+cairo_pdf(file.path(output_data_dir, "Fig_SMDs_time.pdf"), width = 22, height = 22)
+
+ggplot(df, aes(Year, Hedges_SMD)) +
+  geom_hline(yintercept = 0, linetype = 2) +
+  geom_hline(yintercept = coef(model2), colour = "red", linetype = 3) +
+  geom_line(colour = "grey50") +
+  geom_pointrange(aes(ymin = Hedges_SMD - 1.96 * se,
+                      ymax = Hedges_SMD + 1.96 * se)) +
+  facet_wrap(~ Exp_ID, scales = "free_x") +
+  labs(x = "Year", y = "Hedges' SMD") +
+  theme_classic()
+
+dev.off()
+
+# SEE output_data_dir 
+```
+
 
