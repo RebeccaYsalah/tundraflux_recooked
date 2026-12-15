@@ -912,3 +912,87 @@ dev.off()
 ```
 
 
+# Create line Plot like supp figure 5
+```{r}
+
+# Plot setup
+site_cols <- c(
+  "#E41A1C", "#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#A65628",
+  "#F781BF", "#999999", "#66C2A5", "#FC8D62", "#8DA0CB", "#E78AC3",
+  "#A6D854", "#FFD92F", "#1B9E77", "#D95F02", "#7570B3", "#E7298A",
+  "#66A61E", "#E6AB02", "#A6761D", "#666666", "#1F78B4", "#B2DF8A",
+  "#FB9A99", "#CAB2D6", "#6A3D9A", "#B15928"
+)
+
+df <- df %>%
+  mutate(weight     = 1 / Hedges_SMD_VARIANCE,          
+         weight_rel = 100 * weight / sum(weight))  # % of total weight (easier to read)
+
+
+# The plot
+p <- ggplot(df, aes(x = Duration, y = Hedges_SMD, group = Exp_ID, colour = Site)) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_line(alpha = 0.5, linewidth = 0.5) +
+  geom_point(aes(size=weight_rel), alpha = 0.7) +
+  scale_colour_manual(values = site_cols) +
+  scale_size_area(max_size = 6, name = "Weight (%)") +
+  labs(x = "Duration", y = "SMD",
+       title = "SMD by duration (one line per experiment)") +
+
+  theme_minimal(base_size = 12)
+
+# overall weighted trend (LOESS) across all points, drawn on top
+p + geom_smooth(aes(group = 1, weight = weight), method = "loess", se = TRUE,
+                colour = "black", fill = "black", linewidth = 0.5, alpha = 0.15) +
+  geom_smooth(aes(group = 1), method = "loess", se = TRUE,
+                colour = "firebrick", fill = "firebrick", linetype = 2, linewidth = 0.5, alpha = 0.1)
+
+
+```
+# Adding a trend with our MEM
+
+```{r}
+
+# Big Question: which model to use?
+mod <- rma.mv(Hedges_SMD, 
+              Hedges_SMD_VARIANCE, 
+              mods= ~Duration, 
+              random=list( ~ 1 |  Site,
+                          ~ 1 | Exp_ID, 
+                          ~ Year |  Exp_ID ), 
+              struct="CAR", data=df)
+
+# The original model with Autocorrelation structure for years
+mod <- rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, 
+              mods = ~Duration,
+              random=list(~ 1 |  Site , ~ Year |  Exp_ID ), struct="CAR", data=df)
+
+summary(mod)
+
+```
+
+
+```{r}
+### Prediction ###
+
+# cluster-robust SEs, since datasets within a site/experiment are not independent
+mod_rob <- robust(mod, cluster = df$Exp_ID)
+
+# Prediction over a duration grid
+grid <- tibble(Duration = seq(min(df$Duration), max(df$Duration), length.out = 100))
+pred <- predict(mod_rob, newmods = grid$Duration)
+
+grid <- grid %>% mutate(fit = pred$pred, lo = pred$ci.lb, hi = pred$ci.ub)
+
+```
+
+```{r}
+### Add predictions ###
+
+# Add to existing plot
+p + geom_ribbon(data = grid, aes(x = Duration, ymin = lo, ymax = hi),
+              inherit.aes = FALSE, fill = "black", alpha = 0.12) +
+  geom_line(data = grid, aes(x = Duration, y = fit),
+            inherit.aes = FALSE, colour = "black", linewidth = 1.2)
+```
+
