@@ -314,6 +314,14 @@ summary(RMADur_Age_Class_sign_zero)
 
 #3) Effect over time differs between age classes? 
 RMADur_Age_Class_Duration<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~Dur_Age_Class:Duration)
+
+### CHANGE ----------------------------------
+
+# adding summary 
+
+summary(RMADur_Age_Class_Duration)
+
+### CHANGE ----------------------------------
 ```
 
 #### posthoc: differences between age classes?

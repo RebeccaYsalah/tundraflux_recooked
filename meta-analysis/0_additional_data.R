@@ -513,3 +513,5 @@ ggplot(df1_final, aes(x = reorder(Exp_ID, n_gC_CO2, FUN = median),
     title = "Daily CO2 measurement counts by experiment"
   ) +
   theme_bw()
+
+## include calculation on how much of the data is coming from which source
