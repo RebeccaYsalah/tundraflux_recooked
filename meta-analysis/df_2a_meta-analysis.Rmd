@@ -482,7 +482,7 @@ dev.off()
 
 
 ```
-# ADDED ANALYSIS by Bex
+# ADDED ANALYSIS by Bex: Temporal Autocorrelation
 ```{r Auto-Correlation investigation, echo=FALSE,warning=FALSE}
 
 # Checking auto-correlation for those sites with longterm data available.
@@ -501,8 +501,8 @@ diff(x$Year)
 acf(x$r, lag.max = floor(nrow(x) / 2),
     main = paste("Residual ACF:", site))
 ```
-
-```{r randomly pick one year per dataset}
+#  Now rndomly select one Year within each Experiment (n = 56)
+```{r randomly pick one year per Experiment}
 
 # As carsten suggested: pick one year and run model
 # Subsampling as a useful sensitivity analysis. Repeat it 1000 times (draw one year per site randomly), fit a simple model (rma.mv(yi, vi, random = ~1 | Exp_ID)), and look at the distribution of estimates. If the mean of that distribution is close to 0.57, you have shown the result is not driven by the many-year sites.
@@ -527,7 +527,7 @@ for (i in seq_len(n_rep)) {
   sub  <- df[pick, ]
   
   fit <- tryCatch(
-    rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, # fit model1 withozt years as random effect
+    rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, # fit model1 without years as random effect
            random = ~ 1 | Exp_ID, data = sub),
     error = function(e) NULL
   )
@@ -540,6 +540,8 @@ for (i in seq_len(n_rep)) {
 
 sum(is.na(res$est))   # number of failed fits (should be 0 or very few)
 
+# A small note to the random effect structure:  random = ~ 1 | Exp_ID
+# After subsampling, each experiment contributes exactly one row, so there is no repeated measurement left to model. But the random effect was never only about repeated measures. It captures true heterogeneity between experiments: real differences in the warming effect due to climate, ecosystem, plot design and so on. With one row per experiment, the random effect at the Exp_ID level is the only place in the model where between-experiment heterogeneity can live. So the structure ~1 | Exp_ID here is not handling autocorrelation (there is none left to handle). It is handling heterogeneity.
 ```
 
 ```{r summarize statistics}
@@ -564,17 +566,310 @@ c(estimate = m, ci.lb = m - 1.96 * se_tot, ci.ub = m + 1.96 * se_tot)
 
 ```{r plot bootstrapped estimates}
 
+# Plot setup
+
+m_sub  <- mean(res$est, na.rm = TRUE)
+m_full <- as.numeric(coef(model1))[1]          # in case coef() returns a named vector
+ci     <- quantile(res$est, c(0.025, 0.975), na.rm = TRUE)
+
+
+# Tick positions every 0.05, covering the full data range
+rng   <- range(c(res$est, m_full), na.rm = TRUE)
+ticks <- seq(floor(rng[1] / 0.05) * 0.05,
+             ceiling(rng[2] / 0.05) * 0.05, by = 0.05)
+
+# The plot
 hist(res$est, breaks = 30, col = "grey80", border = "white",
-     xlab = "Pooled SMD (one random year per experiment)",
-     main = "Subsampling sensitivity analysis")
+     xlim = range(ticks), xaxt = "n",
+     xlab = "Pooled SMD (one random year per experiment, n = 56)",
+     main = "Subsampling sensitivity analysis: Temporal Autocorrelation")
+axis(1, at = ticks, labels = sprintf("%.2f", ticks))
+
+# Lines
 abline(v = mean(res$est, na.rm = TRUE), lwd = 2)                 # subsampling mean
 abline(v = coef(model1), col = "red", lwd = 2, lty = 2)          # full-data CAR model
-abline(v = quantile(res$est, c(0.025, 0.975), na.rm = TRUE), lty = 3)
-legend("topright", c("Subsampling mean", "Full model"),
-       col = c("black", "red"), lty = c(1, 2), lwd = 2, bty = "n")
+# abline(v = quantile(res$est, c(0.025, 0.975), na.rm = TRUE), lty = 3)
+
+# Legend with values included
+legend("topright",
+       legend = c(sprintf("Subsampling \n mean: %.3f", m_sub),
+                  sprintf("Full model: %.3f", m_full)),
+       col = c("black", "red"), lty = c(1, 2), lwd = c(2, 2),
+       bty = "n")
 ```
 
 
+
+# Now investigate spatial autocorrelation
+## Randomly pick one Experiment and year per Site (n = 28)
+
+```{r randomly pick one year per Site}
+
+# As carsten suggested: pick one and run model
+# Subsampling as a useful sensitivity analysis. Repeat it 1000 times (draw one year per site randomly), fit a simple model (rma.mv(yi, vi, random = ~1 | Exp_ID)), and look at the distribution of estimates. If the mean of that distribution is close to 0.57, you have shown the result is not driven by the many-year sites.
+
+
+set.seed(42)
+n_rep <- 1000
+
+# row indices per experiment
+idx_site <- split(seq_len(nrow(df)), df$Site) # groups row numbers per Site (n = 28)
+
+# create empty df for our estimates
+res_site <- data.frame(est = rep(NA_real_, n_rep),
+                  se  = NA_real_,
+                  tau2 = NA_real_)
+
+# basically a bootstrap
+for (i in seq_len(n_rep)) {
+  # draw one row (= one year) per experiment
+  pick <- sapply(idx_site, function(ix) ix[sample.int(length(ix), 1)])
+  # subset the whole dataset
+  sub  <- df[pick, ]
+  
+  fit <- tryCatch(
+    rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, # fit model1 without years as random effect
+           random = ~ 1 | Site, data = sub),
+    error = function(e) NULL
+  )
+  if (!is.null(fit)) { # fill our empty df with model estimates for each subset
+    res_site$est[i]  <- coef(fit)
+    res_site$se[i]   <- fit$se
+    res_site$tau2[i] <- fit$sigma2
+  }
+}
+
+sum(is.na(res_site$est))   # number of failed fits (should be 0 or very few)
+
+```
+
+
+```{r summarize statistics}
+
+# Summarize the distribution
+
+c(mean   = mean(res_site$est, na.rm = TRUE),
+  sd     = sd(res_site$est, na.rm = TRUE),
+  q2.5   = quantile(res_site$est, 0.025, na.rm = TRUE),
+  q97.5  = quantile(res_site$est, 0.975, na.rm = TRUE),
+  mean_se   = mean(res_site$se, na.rm = TRUE),
+  mean_tau2 = mean(res_site$tau2, na.rm = TRUE))
+
+# overall CI that includes both within-fit uncertainty and the year-choice
+# variability (Rubin's rules style)
+m  <- mean(res_site$est, na.rm = TRUE)
+W  <- mean(res_site$se^2, na.rm = TRUE)       # average within-fit variance
+B  <- var(res_site$est, na.rm = TRUE)         # variability caused by which year was drawn
+se_tot <- sqrt(W + B)
+c(estimate = m, ci.lb = m - 1.96 * se_tot, ci.ub = m + 1.96 * se_tot)
+```
+
+```{r plot bootstrapped estimates}
+
+# Plot setup
+
+m_sub  <- mean(res_site$est, na.rm = TRUE)
+m_full <- as.numeric(coef(model1))[1]          # in case coef() returns a named vector
+ci     <- quantile(res$est, c(0.025, 0.975), na.rm = TRUE)
+
+
+# Tick positions every 0.05, covering the full data range
+rng   <- range(c(res_site$est, m_full), na.rm = TRUE)
+ticks <- seq(floor(rng[1] / 0.05) * 0.05,
+             ceiling(rng[2] / 0.05) * 0.05, by = 0.05)
+
+# The plot 
+hist(res_site$est, breaks = 30, col = "grey80", border = "white",
+     xlim = range(ticks), xaxt = "n",
+     xlab = "Pooled SMD (one random year per Site, n = 28)",
+     main = "Subsampling sensitivity analysis: Spatial Autocorrelation")
+axis(1, at = ticks, labels = sprintf("%.2f", ticks))
+
+# The lines
+abline(v = mean(res_site$est, na.rm = TRUE), lwd = 2)                 # subsampling mean
+abline(v = coef(model1), col = "red", lwd = 2, lty = 2)          # full-data CAR model
+#abline(v = quantile(res_site$est, c(0.025, 0.975), na.rm = TRUE), lty = 3)
+
+# Legend with values included
+legend("topright",
+       legend = c(sprintf("Subsampling \n mean: %.3f", m_sub),
+                  sprintf("Full model: %.3f", m_full)),
+       col = c("black", "red"), lty = c(1, 2), lwd = c(2, 2),
+       bty = "n")
+```
+# And what does this mean in Percent Change?
+
+```{r}
+# Do the same for ROM with the ROM model
+
+# original model: 
+model4 <- rma.mv(ROM, ROM_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df)
+
+
+# Remember
+# RR = exp(ROM)
+# percchange = 100*(RR-1)
+# Example: ROM=logRR=0.21835 --> RR=1.244 --> %change=24.4
+
+#ROM=log RR
+# (mean, lower, upper ci)
+#(model4$b)
+#(model4$ci.lb)
+#(model4$ci.ub)
+
+#RR=exp(ROM)
+#exp(model4$b)
+#exp(model4$ci.lb)
+#exp(model4$ci.ub)
+
+#%change=100*(RR-1)
+#100*(exp(model4$b)-1)
+#100*(exp(model4$ci.lb)-1)
+#100*(exp(model4$ci.ub)-1)
+
+set.seed(42)
+n_rep <- 1000
+
+# row indices per experiment
+idx <- split(seq_len(nrow(df)), df$Exp_ID) # groups row numbers per Experiment (n = 56)
+
+# create empty df for our estimates
+res <- data.frame(est = rep(NA_real_, n_rep),
+                  se  = NA_real_,
+                  tau2 = NA_real_)
+
+# basically a bootstrap
+for (i in seq_len(n_rep)) {
+  # draw one row (= one year) per experiment
+  pick <- sapply(idx, function(ix) ix[sample.int(length(ix), 1)])
+  # subset the whole dataset
+  sub  <- df[pick, ]
+  
+  fit <- tryCatch(
+    rma.mv(ROM, ROM_VARIANCE, # fit model1 without years as random effect
+           random = ~ 1 | Exp_ID, data = sub),
+    error = function(e) NULL
+  )
+  if (!is.null(fit)) { # fill our empty df with model estimates for each subset
+    res$est[i]  <- 100*(exp(coef(fit))-1) 
+  }
+}
+
+sum(is.na(res$est))   # number of failed fits (should be 0 or very few)
+
+```
+
+```{r plot bootstrapped estimates}
+
+# Plot setup
+
+m_sub  <- mean(res$est, na.rm = TRUE)
+m_full <- 100*(exp(coef(model4))-1)          
+ci     <- quantile(res$est, c(0.025, 0.975), na.rm = TRUE)
+
+
+# Tick positions every 0.05, covering the full data range
+rng   <- range(c(res$est, m_full), na.rm = TRUE)
+ticks <- seq(floor(rng[1] / 0.5) * 0.5,
+             ceiling(rng[2] / 0.5) * 0.5, by = 0.5)
+
+# The plot
+hist(res$est, breaks = 30, col = "grey80", border = "white",
+     xlim = range(ticks), xaxt = "n",
+     xlab = "Pooled %-Change (one random year per experiment, n = 56)",
+     main = "Subsampling sensitivity analysis: Temporal Autocorrelation")
+axis(1, at = ticks, labels = sprintf("%.2f", ticks))
+
+100*(exp(coef(model4))-1) 
+
+# Lines
+abline(v = mean(res$est, na.rm = TRUE), lwd = 2)                 # subsampling mean
+abline(v = 100*(exp(coef(model4))-1) , col = "red", lwd = 2, lty = 2)          # full-data CAR model
+# abline(v = quantile(res$est, c(0.025, 0.975), na.rm = TRUE), lty = 3)
+
+# Legend with values included
+legend("topright",
+       legend = c(sprintf("Subsampling \n mean: %.3f", m_sub),
+                  sprintf("Full model: %.3f", m_full)),
+       col = c("black", "red"), lty = c(1, 2), lwd = c(2, 2),
+       bty = "n")
+```
+# And for only 29 sites
+
+```{r randomly pick one year per Site}
+
+set.seed(42)
+n_rep <- 1000
+
+# row indices per experiment
+idx_site <- split(seq_len(nrow(df)), df$Site) # groups row numbers per Site (n = 28)
+
+# create empty df for our estimates
+res_site <- data.frame(est = rep(NA_real_, n_rep),
+                  se  = NA_real_,
+                  tau2 = NA_real_)
+
+# basically a bootstrap
+for (i in seq_len(n_rep)) {
+  # draw one row (= one year) per experiment
+  pick <- sapply(idx_site, function(ix) ix[sample.int(length(ix), 1)])
+  # subset the whole dataset
+  sub  <- df[pick, ]
+  
+  fit <- tryCatch(
+    rma.mv(ROM, ROM_VARIANCE, # fit model1 without years as random effect
+           random = ~ 1 | Site, data = sub),
+    error = function(e) NULL
+  )
+  if (!is.null(fit)) { # fill our empty df with model estimates for each subset
+     res_site$est[i]  <- 100*(exp(coef(fit))-1) 
+
+  }
+}
+
+sum(is.na(res_site$est))   # number of failed fits (should be 0 or very few)
+
+```
+
+
+```{r plot bootstrapped estimates}
+
+# Plot setup
+
+m_sub  <- mean(res_site$est, na.rm = TRUE)
+m_full <- 100*(exp(coef(model4))-1)      
+ci     <- quantile(res$est, c(0.025, 0.975), na.rm = TRUE)
+
+
+# Tick positions every 0.05, covering the full data range
+rng   <- range(c(res_site$est, m_full), na.rm = TRUE)
+ticks <- seq(floor(rng[1] / 0.5) * 0.5,
+             ceiling(rng[2] / 0.5) * 0.5, by = 0.5)
+
+# The plot 
+hist(res_site$est, breaks = 30, col = "grey80", border = "white",
+     xlim = range(ticks), xaxt = "n",
+     xlab = "Pooled %-Change (one random year per Site, n = 28)",
+     main = "Subsampling sensitivity analysis: Spatial Autocorrelation")
+axis(1, at = ticks, labels = sprintf("%.2f", ticks))
+
+# The lines
+abline(v = mean(res_site$est, na.rm = TRUE), lwd = 2)                 # subsampling mean
+abline(v = 100*(exp(coef(model4))-1), col = "red", lwd = 2, lty = 2)          # full-data CAR model
+#abline(v = quantile(res_site$est, c(0.025, 0.975), na.rm = TRUE), lty = 3)
+
+# Legend with values included
+legend("topright",
+       legend = c(sprintf("Subsampling \n mean: %.3f", m_sub),
+                  sprintf("Full model: %.3f", m_full)),
+       col = c("black", "red"), lty = c(1, 2), lwd = c(2, 2),
+       bty = "n")
+```
+
+
+
+# Additional stuff: Plotting raw SMD over time 
+## Interesting for Experiments with lots of years
 ```{r Plot raw effect sizes over time}
 
 # To see the change in effect size (SMDs) over the course of each experiment. Red line is the overal mean effect the model predicted
