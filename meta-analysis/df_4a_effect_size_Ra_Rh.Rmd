@@ -14,8 +14,9 @@ library(here)  # CHANGES: added
 source(here("config.R"))  # CHANGES: added
 
 # load ER partitioning data
-data <- read_csv(file.path(data_dir, "df_3.csv"), guess_max = Inf) # CHANGES: added path 
+data <- read_csv(file.path(data_dir, "df_3.csv"), guess_max = Inf, locale = locale(encoding = "Windows-1252")) # CHANGES: added path 
 # CHANGES - added guess_max = Inf cuz it was assuming the treatment_if_other was not a string but it is!
+# CHANGES: added locale because there were issues
 
 data$treatment<-as.factor(data$treatment)
 
