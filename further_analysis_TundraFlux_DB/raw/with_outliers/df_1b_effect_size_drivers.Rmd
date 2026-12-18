@@ -1,0 +1,3009 @@
+---
+title: "effect size drivers with outliers"
+output:
+  html_document:
+    df_print: paged
+editor_options: 
+  chunk_output_type: inline
+---
+
+
+#load data
+```{r colour labels, results="asis", echo=FALSE}
+# CHANGES: colour-coded comparison labels - with outliers = bold orange + Claude
+library(crayon)  # CHANGES: colours for comparison labels + Claude
+options(crayon.enabled = TRUE, crayon.colors = 256)  # CHANGES: keep colours on when knitting (knitr is not a terminal) + Claude
+lab_col <- crayon::combine_styles(crayon::bold, crayon::make_style("darkorange"))  # CHANGES: label colour for this folder + Claude
+if (isTRUE(getOption("knitr.in.progress"))) invisible(fansi::set_knit_hooks(knitr::knit_hooks, which = c("output", "message", "warning")))  # CHANGES: show colours in knitted HTML instead of raw codes, incl. messages/warnings e.g. summarise() + Claude
+```
+
+```{r load data, include=FALSE}
+library("ggplot2")
+# library("plyr")  # CHANGES: plyr not available for R 4.6 - only rename() was used, now dplyr::rename()
+library("dplyr")
+library("car") # does not work for Bex
+library("tidyr")
+library("readxl")
+# library("reshape2")  # CHANGES: reshape2 not available for R 4.6 - no reshape2 functions are used
+library("tidyverse")
+library("ggrepel")
+library("tibble")
+library("ggforce")
+library("lubridate")
+library("esc")
+library("effsize")
+library("metafor")
+library("corrplot")
+library("MASS")
+library("meta")
+library("metafor")
+library("installr")
+library("crayon")
+library("stringr")
+library("tibble")
+# #CHANGES: paths point to this experiment folder instead of config.R / here() of the git repository.
+# #CHANGES: exp_dir is now found with here(); no need to edit paths when the repo is moved.
+library(here)  # CHANGES: portable paths for GitHub
+source(here("config.R"))  # CHANGES: as in tundraflux_recooked (copy config_template.R to config.R)
+exp_dir <- here("raw", "with_outliers")  # CHANGES: relative to repo root, replaces hard-coded C:/ path + env variable
+data_dir <- exp_dir                                   # #CHANGES: inputs live in this experiment folder
+output_data_dir <- file.path(exp_dir, "output_data")  # #CHANGES: all outputs of this experiment
+dir.create(output_data_dir, showWarnings = FALSE)
+
+# DS_final<-read.csv(file.path(data_dir, "df_1.csv"))  # #CHANGES: Maes et al. df_1.csv no longer used
+DS_final<-read.csv(file.path(output_data_dir, "df1_final.csv"))  # #CHANGES: TF raw data reshaped by 0_additional_data.R
+# DS_final<-DS_final[,-c(1)]  # #CHANGES: removed - dropped the row-number column of df_1.csv; df1_final.csv has none (col 1 = Exp_ID)
+
+
+#plot-level df
+DS_final$Distinct_Plots<-paste(DS_final$Dataset_ID,DS_final$Treatment,sep="_")
+DS_final$Distinct_Plots<-paste(DS_final$Distinct_Plots,DS_final$Plot_ID,sep="_")
+DS_final$Distinct_Plots<-as.factor(DS_final$Distinct_Plots)
+DS_final$Plot_ID<-as.factor(DS_final$Plot_ID)
+DS_final$Treatment<-as.factor(DS_final$Treatment)
+
+df_PLOT_LEVEL<-DS_final %>%  distinct(Distinct_Plots, .keep_all = TRUE)   
+
+```
+
+
+
+#Hedges SMD (standardized mean diff)
+##climate
+```{r climate, warnings=FALSE, echo=FALSE, message=FALSE}
+############### AIR TEMP (AT) ###############
+
+DS_final_AT<-DS_final[!((is.na(DS_final$Air_Temp)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummary_AT<-DS_final_AT %>% group_by(Dataset_ID, Treatment) %>% summarize(MEAN=mean(Air_Temp), SDEV=sd(Air_Temp), SS=n())
+
+# Comment by Flavia: n reaches from 16 to 1507, is that an issue?
+
+dfSummary_ATCTL <- dfSummary_AT  %>% dplyr::filter(Treatment=="CTL")
+dfSummary_ATOTC <- dfSummary_AT  %>% dplyr::filter(Treatment=="OTC")
+dfSummary_AT <- full_join(dfSummary_ATCTL, dfSummary_ATOTC, by="Dataset_ID")
+
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+# Comment by Flavia: dfSummary_AT contains some unrealistic values for the air temperature, especially for ALA_4 (28/29 °C) but maybe also for Greenland and Sweden. How to proceed?
+
+# Calculate actual effect sizes per dataset (Raw SMD)
+SMDAT <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummary_AT 
+  )
+
+SMDAT<-dplyr::rename(SMDAT,any_of(c("Hedges_SMDAT"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDAT<-dplyr::rename(SMDAT,any_of(c("Hedges_SMDAT_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+Mean_SMDAT<-mean(SMDAT$Hedges_SMDAT)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > climate | unweighted mean Hedges SMD of OTC on AT (Mean_SMDAT) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDAT
+
+#Add confidence intervals
+SMDAT$CI_lb<-SMDAT$Hedges_SMDAT-1.96*sqrt(SMDAT$Hedges_SMDAT_VARIANCE)
+SMDAT$CI_ub<-SMDAT$Hedges_SMDAT+1.96*sqrt(SMDAT$Hedges_SMDAT_VARIANCE)
+
+
+
+############### SOIL TEMP (AT) ###############
+
+DS_final_ST<-DS_final[!((is.na(DS_final$Soil_Temp)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummary_ST<-DS_final_ST %>% group_by(Dataset_ID, Treatment) %>% summarize(MEAN=mean(Soil_Temp), SDEV=sd(Soil_Temp), SS=n())
+
+dfSummary_STCTL <- dfSummary_ST  %>% dplyr::filter(Treatment=="CTL")
+dfSummary_STOTC <- dfSummary_ST  %>% dplyr::filter(Treatment=="OTC")
+dfSummary_ST <- full_join(dfSummary_STCTL, dfSummary_STOTC, by="Dataset_ID")
+
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+# Comment by Flavia: dfSummary_ST contains some pretty high values for Canada. Are those plausible?
+
+SMDST <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummary_ST 
+  )
+
+SMDST<-dplyr::rename(SMDST,any_of(c("Hedges_SMDST"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDST<-dplyr::rename(SMDST,any_of(c("Hedges_SMDST_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+Mean_SMDST<-mean(SMDST$Hedges_SMDST)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > climate | unweighted mean Hedges SMD of OTC on ST (Mean_SMDST) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDST
+
+SMDST$CI_lb<-SMDST$Hedges_SMDST-1.96*sqrt(SMDST$Hedges_SMDST_VARIANCE)
+SMDST$CI_ub<-SMDST$Hedges_SMDST+1.96*sqrt(SMDST$Hedges_SMDST_VARIANCE)
+
+
+
+
+############### SOIL MOIST (AT) ###############
+
+DS_final_SM<-DS_final[!((is.na(DS_final$SM)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummary_SM<-DS_final_SM %>% group_by(Dataset_ID, Treatment) %>% summarize(MEAN=mean(SM), SDEV=sd(SM), SS=n())
+
+dfSummary_SMCTL <- dfSummary_SM  %>% dplyr::filter(Treatment=="CTL")
+dfSummary_SMOTC <- dfSummary_SM  %>% dplyr::filter(Treatment=="OTC")
+dfSummary_SM <- full_join(dfSummary_SMCTL, dfSummary_SMOTC, by="Dataset_ID")
+
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+# Comment by Flavia: dfSummary_SM has a value of -159.5 in column CTL, which is not realistic at all. Is it fair to assume that they didn’t to any quality control?
+
+SMDSM <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummary_SM 
+  )
+
+SMDSM<-dplyr::rename(SMDSM,any_of(c("Hedges_SMDSM"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDSM<-dplyr::rename(SMDSM,any_of(c("Hedges_SMDSM_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+Mean_SMDSM<-mean(SMDSM$Hedges_SMDSM)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > climate | unweighted mean Hedges SMD of OTC on SM (Mean_SMDSM) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDSM
+
+SMDSM$CI_lb<-SMDSM$Hedges_SMDSM-1.96*sqrt(SMDSM$Hedges_SMDSM_VARIANCE)
+SMDSM$CI_ub<-SMDSM$Hedges_SMDSM+1.96*sqrt(SMDSM$Hedges_SMDSM_VARIANCE)
+
+
+write.csv(dfSummary_AT, file.path(output_data_dir, "dfSummaryAT.csv"))
+write.csv(dfSummary_ST, file.path(output_data_dir, "dfSummaryST.csv"))
+write.csv(dfSummary_SM, file.path(output_data_dir, "dfSummarySM.csv"))
+
+write.csv(SMDAT, file.path(output_data_dir, "SMDAT.csv"))
+write.csv(SMDST, file.path(output_data_dir, "SMDST.csv"))
+write.csv(SMDSM, file.path(output_data_dir, "SMDSM.csv"))
+
+# df_PLOT_LEVEL  %>% dplyr::filter(Dataset_ID=="SWE_12_ER_2001")
+
+
+```
+
+
+##soil
+```{r soil, warnings=FALSE, echo=FALSE, message=FALSE}
+
+############### SOM_Org ###############
+
+df_PLOT_LEVEL_SOM_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SOM_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySOM_Org<-df_PLOT_LEVEL_SOM_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SOM_Org), SDEV=sd(SOM_Org), SS=n())
+
+dfSummarySOM_OrgCTL <- dfSummarySOM_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySOM_OrgOTC <- dfSummarySOM_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySOM_Org <- full_join(dfSummarySOM_OrgCTL, dfSummarySOM_OrgOTC, by="Dataset_ID")
+
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+# Comment by Flavia: From here on onward, they sometimes use the values of one year for others years as well. More information in script df_2a.
+
+SMDSOM_Org <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySOM_Org 
+  )
+
+SMDSOM_Org<-dplyr::rename(SMDSOM_Org,any_of(c("Hedges_SMDSOM_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDSOM_Org<-dplyr::rename(SMDSOM_Org,any_of(c("Hedges_SMDSOM_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDSOM_Org$Hedges_SMDSOM_Org))
+if(length(CheckNA)>0) {
+SMDSOM_Org<-SMDSOM_Org[!((is.na(SMDSOM_Org$Hedges_SMDSOM_Org)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+
+Mean_SMDSOM_Org<-mean(SMDSOM_Org$Hedges_SMDSOM_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on SOM_Org (Mean_SMDSOM_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDSOM_Org
+
+SMDSOM_Org$CI_lb<-SMDSOM_Org$Hedges_SMDSOM_Org-1.96*sqrt(SMDSOM_Org$Hedges_SMDSOM_Org_VARIANCE)
+SMDSOM_Org$CI_ub<-SMDSOM_Org$Hedges_SMDSOM_Org+1.96*sqrt(SMDSOM_Org$Hedges_SMDSOM_Org_VARIANCE)
+
+# 
+# 
+# #CHANGES: block re-enabled (was commented out because the open-access Maes data lacked this variable; the TF database has it)
+############### SOM_Min ###############
+# Note: None of the open access datasets had SOM_Min, so have put this on hold in the script
+
+
+df_PLOT_LEVEL_SOM_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SOM_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySOM_Min<-df_PLOT_LEVEL_SOM_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SOM_Min), SDEV=sd(SOM_Min), SS=n())
+
+dfSummarySOM_MinCTL <- dfSummarySOM_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySOM_MinOTC <- dfSummarySOM_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySOM_Min <- full_join(dfSummarySOM_MinCTL, dfSummarySOM_MinOTC, by="Dataset_ID")
+
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDSOM_Min <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySOM_Min 
+  )
+
+SMDSOM_Min<-dplyr::rename(SMDSOM_Min,any_of(c("Hedges_SMDSOM_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDSOM_Min<-dplyr::rename(SMDSOM_Min,any_of(c("Hedges_SMDSOM_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDSOM_Min$Hedges_SMDSOM_Min))
+if(length(CheckNA)>0) {
+SMDSOM_Min<-SMDSOM_Min[!((is.na(SMDSOM_Min$Hedges_SMDSOM_Min)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+
+Mean_SMDSOM_Min<-mean(SMDSOM_Min$Hedges_SMDSOM_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on SOM_Min (Mean_SMDSOM_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDSOM_Min
+
+
+#Add confidence intervals
+SMDSOM_Min$CI_lb<-SMDSOM_Min$Hedges_SMDSOM_Min-1.96*sqrt(SMDSOM_Min$Hedges_SMDSOM_Min_VARIANCE)
+SMDSOM_Min$CI_ub<-SMDSOM_Min$Hedges_SMDSOM_Min+1.96*sqrt(SMDSOM_Min$Hedges_SMDSOM_Min_VARIANCE)
+
+
+
+
+
+
+
+############### SOC_Org ###############
+
+df_PLOT_LEVEL_SOC_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SOC_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySOC_Org<-df_PLOT_LEVEL_SOC_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SOC_Org), SDEV=sd(SOC_Org), SS=n())
+
+dfSummarySOC_OrgCTL <- dfSummarySOC_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySOC_OrgOTC <- dfSummarySOC_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySOC_Org <- full_join(dfSummarySOC_OrgCTL, dfSummarySOC_OrgOTC, by="Dataset_ID")
+
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDSOC_Org <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySOC_Org 
+  )
+
+SMDSOC_Org<-dplyr::rename(SMDSOC_Org,any_of(c("Hedges_SMDSOC_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDSOC_Org<-dplyr::rename(SMDSOC_Org,any_of(c("Hedges_SMDSOC_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDSOC_Org$Hedges_SMDSOC_Org))
+if(length(CheckNA)>0) {
+SMDSOC_Org<-SMDSOC_Org[!((is.na(SMDSOC_Org$Hedges_SMDSOC_Org)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDSOC_Org<-mean(SMDSOC_Org$Hedges_SMDSOC_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on SOC_Org (Mean_SMDSOC_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDSOC_Org
+
+
+SMDSOC_Org$CI_lb<-SMDSOC_Org$Hedges_SMDSOC_Org-1.96*sqrt(SMDSOC_Org$Hedges_SMDSOC_Org_VARIANCE)
+SMDSOC_Org$CI_ub<-SMDSOC_Org$Hedges_SMDSOC_Org+1.96*sqrt(SMDSOC_Org$Hedges_SMDSOC_Org_VARIANCE)
+
+
+
+
+############### SOC_Min ###############
+
+df_PLOT_LEVEL_SOC_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SOC_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySOC_Min<-df_PLOT_LEVEL_SOC_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SOC_Min), SDEV=sd(SOC_Min), SS=n())
+
+dfSummarySOC_MinCTL <- dfSummarySOC_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySOC_MinOTC <- dfSummarySOC_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySOC_Min <- full_join(dfSummarySOC_MinCTL, dfSummarySOC_MinOTC, by="Dataset_ID")
+
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDSOC_Min <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySOC_Min 
+  )
+
+SMDSOC_Min<-dplyr::rename(SMDSOC_Min,any_of(c("Hedges_SMDSOC_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDSOC_Min<-dplyr::rename(SMDSOC_Min,any_of(c("Hedges_SMDSOC_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDSOC_Min$Hedges_SMDSOC_Min))
+if(length(CheckNA)>0) {
+SMDSOC_Min<-SMDSOC_Min[!((is.na(SMDSOC_Min$Hedges_SMDSOC_Min)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDSOC_Min<-mean(SMDSOC_Min$Hedges_SMDSOC_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on SOC_Min (Mean_SMDSOC_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDSOC_Min
+
+
+SMDSOC_Min$CI_lb<-SMDSOC_Min$Hedges_SMDSOC_Min-1.96*sqrt(SMDSOC_Min$Hedges_SMDSOC_Min_VARIANCE)
+SMDSOC_Min$CI_ub<-SMDSOC_Min$Hedges_SMDSOC_Min+1.96*sqrt(SMDSOC_Min$Hedges_SMDSOC_Min_VARIANCE)
+
+
+
+
+
+
+############### SON_Org ###############
+
+df_PLOT_LEVEL_SON_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SON_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySON_Org<-df_PLOT_LEVEL_SON_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SON_Org), SDEV=sd(SON_Org), SS=n())
+
+dfSummarySON_OrgCTL <- dfSummarySON_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySON_OrgOTC <- dfSummarySON_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySON_Org <- full_join(dfSummarySON_OrgCTL, dfSummarySON_OrgOTC, by="Dataset_ID")
+
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDSON_Org <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySON_Org 
+  )
+
+SMDSON_Org<-dplyr::rename(SMDSON_Org,any_of(c("Hedges_SMDSON_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDSON_Org<-dplyr::rename(SMDSON_Org,any_of(c("Hedges_SMDSON_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDSON_Org$Hedges_SMDSON_Org))
+if(length(CheckNA)>0) {
+SMDSON_Org<-SMDSON_Org[!((is.na(SMDSON_Org$Hedges_SMDSON_Org)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDSON_Org<-mean(SMDSON_Org$Hedges_SMDSON_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on SON_Org (Mean_SMDSON_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDSON_Org
+
+
+SMDSON_Org$CI_lb<-SMDSON_Org$Hedges_SMDSON_Org-1.96*sqrt(SMDSON_Org$Hedges_SMDSON_Org_VARIANCE)
+SMDSON_Org$CI_ub<-SMDSON_Org$Hedges_SMDSON_Org+1.96*sqrt(SMDSON_Org$Hedges_SMDSON_Org_VARIANCE)
+
+
+
+
+############### SON_Min ###############
+
+df_PLOT_LEVEL_SON_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SON_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySON_Min<-df_PLOT_LEVEL_SON_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SON_Min), SDEV=sd(SON_Min), SS=n())
+
+dfSummarySON_MinCTL <- dfSummarySON_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySON_MinOTC <- dfSummarySON_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySON_Min <- full_join(dfSummarySON_MinCTL, dfSummarySON_MinOTC, by="Dataset_ID")
+
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+# Comment by Flavia: dfSummarySON_Min contains only two sites. Is it okay to proceed with that or is it not enough to get any valuable results in the end?
+
+SMDSON_Min <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySON_Min 
+  )
+
+SMDSON_Min<-dplyr::rename(SMDSON_Min,any_of(c("Hedges_SMDSON_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDSON_Min<-dplyr::rename(SMDSON_Min,any_of(c("Hedges_SMDSON_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDSON_Min$Hedges_SMDSON_Min))
+if(length(CheckNA)>0) {
+SMDSON_Min<-SMDSON_Min[!((is.na(SMDSON_Min$Hedges_SMDSON_Min)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDSON_Min<-mean(SMDSON_Min$Hedges_SMDSON_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on SON_Min (Mean_SMDSON_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDSON_Min
+
+
+SMDSON_Min$CI_lb<-SMDSON_Min$Hedges_SMDSON_Min-1.96*sqrt(SMDSON_Min$Hedges_SMDSON_Min_VARIANCE)
+SMDSON_Min$CI_ub<-SMDSON_Min$Hedges_SMDSON_Min+1.96*sqrt(SMDSON_Min$Hedges_SMDSON_Min_VARIANCE)
+
+
+
+############### CN_Org ###############
+
+df_PLOT_LEVEL_CN_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$CN_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryCN_Org<-df_PLOT_LEVEL_CN_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(CN_Org), SDEV=sd(CN_Org), SS=n())
+
+dfSummaryCN_OrgCTL <- dfSummaryCN_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryCN_OrgOTC <- dfSummaryCN_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryCN_Org <- full_join(dfSummaryCN_OrgCTL, dfSummaryCN_OrgOTC, by="Dataset_ID")
+
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDCN_Org <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryCN_Org 
+  )
+
+SMDCN_Org<-dplyr::rename(SMDCN_Org,any_of(c("Hedges_SMDCN_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDCN_Org<-dplyr::rename(SMDCN_Org,any_of(c("Hedges_SMDCN_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDCN_Org$Hedges_SMDCN_Org))
+if(length(CheckNA)>0) {
+SMDCN_Org<-SMDCN_Org[!((is.na(SMDCN_Org$Hedges_SMDCN_Org)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDCN_Org<-mean(SMDCN_Org$Hedges_SMDCN_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on CN_Org (Mean_SMDCN_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDCN_Org
+
+
+SMDCN_Org$CI_lb<-SMDCN_Org$Hedges_SMDCN_Org-1.96*sqrt(SMDCN_Org$Hedges_SMDCN_Org_VARIANCE)
+SMDCN_Org$CI_ub<-SMDCN_Org$Hedges_SMDCN_Org+1.96*sqrt(SMDCN_Org$Hedges_SMDCN_Org_VARIANCE)
+
+
+
+############### CN_Min ###############
+
+df_PLOT_LEVEL_CN_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$CN_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryCN_Min<-df_PLOT_LEVEL_CN_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(CN_Min), SDEV=sd(CN_Min), SS=n())
+
+dfSummaryCN_MinCTL <- dfSummaryCN_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryCN_MinOTC <- dfSummaryCN_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryCN_Min <- full_join(dfSummaryCN_MinCTL, dfSummaryCN_MinOTC, by="Dataset_ID")
+
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+# Comment by Flavia: dfSummaryCN_Min has very small sample sizes. Is it okay to proceed with that or is it too small to get any valuable results in the end?
+
+SMDCN_Min <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryCN_Min 
+  )
+
+SMDCN_Min<-dplyr::rename(SMDCN_Min,any_of(c("Hedges_SMDCN_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDCN_Min<-dplyr::rename(SMDCN_Min,any_of(c("Hedges_SMDCN_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDCN_Min$Hedges_SMDCN_Min))
+if(length(CheckNA)>0) {
+SMDCN_Min<-SMDCN_Min[!((is.na(SMDCN_Min$Hedges_SMDCN_Min)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDCN_Min<-mean(SMDCN_Min$Hedges_SMDCN_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on CN_Min (Mean_SMDCN_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDCN_Min
+
+
+SMDCN_Min$CI_lb<-SMDCN_Min$Hedges_SMDCN_Min-1.96*sqrt(SMDCN_Min$Hedges_SMDCN_Min_VARIANCE)
+SMDCN_Min$CI_ub<-SMDCN_Min$Hedges_SMDCN_Min+1.96*sqrt(SMDCN_Min$Hedges_SMDCN_Min_VARIANCE)
+
+
+
+
+
+
+
+############### pH_Org ###############
+
+df_PLOT_LEVEL_pH_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$pH_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarypH_Org<-df_PLOT_LEVEL_pH_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(pH_Org), SDEV=sd(pH_Org), SS=n())
+
+dfSummarypH_OrgCTL <- dfSummarypH_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummarypH_OrgOTC <- dfSummarypH_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummarypH_Org <- full_join(dfSummarypH_OrgCTL, dfSummarypH_OrgOTC, by="Dataset_ID")
+
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDpH_Org <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarypH_Org 
+  )
+
+SMDpH_Org<-dplyr::rename(SMDpH_Org,any_of(c("Hedges_SMDpH_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDpH_Org<-dplyr::rename(SMDpH_Org,any_of(c("Hedges_SMDpH_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDpH_Org$Hedges_SMDpH_Org))
+if(length(CheckNA)>0) {
+SMDpH_Org<-SMDpH_Org[!((is.na(SMDpH_Org$Hedges_SMDpH_Org)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDpH_Org<-mean(SMDpH_Org$Hedges_SMDpH_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on pH_Org (Mean_SMDpH_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDpH_Org
+
+
+#Add confidence intervals
+SMDpH_Org$CI_lb<-SMDpH_Org$Hedges_SMDpH_Org-1.96*sqrt(SMDpH_Org$Hedges_SMDpH_Org_VARIANCE)
+SMDpH_Org$CI_ub<-SMDpH_Org$Hedges_SMDpH_Org+1.96*sqrt(SMDpH_Org$Hedges_SMDpH_Org_VARIANCE)
+
+
+
+# 
+# #CHANGES: block re-enabled (was commented out because the open-access Maes data lacked this variable; the TF database has it)
+############### pH_Min ###############
+# Note: None of the open access datasets had SOM_Min, so have put this on hold in the script
+
+df_PLOT_LEVEL_pH_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$pH_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarypH_Min<-df_PLOT_LEVEL_pH_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(pH_Min), SDEV=sd(pH_Min), SS=n())
+
+dfSummarypH_MinCTL <- dfSummarypH_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummarypH_MinOTC <- dfSummarypH_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummarypH_Min <- full_join(dfSummarypH_MinCTL, dfSummarypH_MinOTC, by="Dataset_ID")
+
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDpH_Min <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarypH_Min 
+  )
+
+SMDpH_Min<-dplyr::rename(SMDpH_Min,any_of(c("Hedges_SMDpH_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDpH_Min<-dplyr::rename(SMDpH_Min,any_of(c("Hedges_SMDpH_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDpH_Min$Hedges_SMDpH_Min))
+if(length(CheckNA)>0) {
+SMDpH_Min<-SMDpH_Min[!((is.na(SMDpH_Min$Hedges_SMDpH_Min)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDpH_Min<-mean(SMDpH_Min$Hedges_SMDpH_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on pH_Min (Mean_SMDpH_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDpH_Min
+
+
+SMDpH_Min$CI_lb<-SMDpH_Min$Hedges_SMDpH_Min-1.96*sqrt(SMDpH_Min$Hedges_SMDpH_Min_VARIANCE)
+SMDpH_Min$CI_ub<-SMDpH_Min$Hedges_SMDpH_Min+1.96*sqrt(SMDpH_Min$Hedges_SMDpH_Min_VARIANCE)
+
+
+
+
+
+
+
+############### BD_Org ###############
+
+df_PLOT_LEVEL_BD_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$BD_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryBD_Org<-df_PLOT_LEVEL_BD_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(BD_Org), SDEV=sd(BD_Org), SS=n())
+
+dfSummaryBD_OrgCTL <- dfSummaryBD_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryBD_OrgOTC <- dfSummaryBD_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryBD_Org <- full_join(dfSummaryBD_OrgCTL, dfSummaryBD_OrgOTC, by="Dataset_ID")
+
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDBD_Org <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryBD_Org 
+  )
+
+SMDBD_Org<-dplyr::rename(SMDBD_Org,any_of(c("Hedges_SMDBD_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDBD_Org<-dplyr::rename(SMDBD_Org,any_of(c("Hedges_SMDBD_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDBD_Org$Hedges_SMDBD_Org))
+if(length(CheckNA)>0) {
+SMDBD_Org<-SMDBD_Org[!((is.na(SMDBD_Org$Hedges_SMDBD_Org)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDBD_Org<-mean(SMDBD_Org$Hedges_SMDBD_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on BD_Org (Mean_SMDBD_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDBD_Org
+
+
+SMDBD_Org$CI_lb<-SMDBD_Org$Hedges_SMDBD_Org-1.96*sqrt(SMDBD_Org$Hedges_SMDBD_Org_VARIANCE)
+SMDBD_Org$CI_ub<-SMDBD_Org$Hedges_SMDBD_Org+1.96*sqrt(SMDBD_Org$Hedges_SMDBD_Org_VARIANCE)
+
+
+
+
+############### BD_Min ###############
+
+df_PLOT_LEVEL_BD_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$BD_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryBD_Min<-df_PLOT_LEVEL_BD_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(BD_Min), SDEV=sd(BD_Min), SS=n())
+
+dfSummaryBD_MinCTL <- dfSummaryBD_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryBD_MinOTC <- dfSummaryBD_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryBD_Min <- full_join(dfSummaryBD_MinCTL, dfSummaryBD_MinOTC, by="Dataset_ID")
+
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDBD_Min <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryBD_Min 
+  )
+
+SMDBD_Min<-dplyr::rename(SMDBD_Min,any_of(c("Hedges_SMDBD_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDBD_Min<-dplyr::rename(SMDBD_Min,any_of(c("Hedges_SMDBD_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDBD_Min$Hedges_SMDBD_Min))
+if(length(CheckNA)>0) {
+SMDBD_Min<-SMDBD_Min[!((is.na(SMDBD_Min$Hedges_SMDBD_Min)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDBD_Min<-mean(SMDBD_Min$Hedges_SMDBD_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on BD_Min (Mean_SMDBD_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDBD_Min
+
+
+SMDBD_Min$CI_lb<-SMDBD_Min$Hedges_SMDBD_Min-1.96*sqrt(SMDBD_Min$Hedges_SMDBD_Min_VARIANCE)
+SMDBD_Min$CI_ub<-SMDBD_Min$Hedges_SMDBD_Min+1.96*sqrt(SMDBD_Min$Hedges_SMDBD_Min_VARIANCE)
+
+
+
+
+# ############### OL_D_Plot ###############
+# 
+df_PLOT_LEVEL<-dplyr::rename(df_PLOT_LEVEL,any_of(c("OL_D_Plot"="OL_D"))) #rename to avoid confusion with site vs plot level  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+df_PLOT_LEVEL_OL_D_Plot<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$OL_D_Plot)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryOL_D_Plot<-df_PLOT_LEVEL_OL_D_Plot %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(OL_D_Plot), SDEV=sd(OL_D_Plot), SS=n())
+
+dfSummaryOL_D_PlotCTL <- dfSummaryOL_D_Plot  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryOL_D_PlotOTC <- dfSummaryOL_D_Plot  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryOL_D_Plot <- full_join(dfSummaryOL_D_PlotCTL, dfSummaryOL_D_PlotOTC, by="Dataset_ID")
+
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDOL_D_Plot <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryOL_D_Plot
+  )
+
+SMDOL_D_Plot<-dplyr::rename(SMDOL_D_Plot,any_of(c("Hedges_SMDOL_D_Plot"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDOL_D_Plot<-dplyr::rename(SMDOL_D_Plot,any_of(c("Hedges_SMDOL_D_Plot_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDOL_D_Plot<-SMDOL_D_Plot[!((is.na(SMDOL_D_Plot$Hedges_SMDOL_D_Plot)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDOL_D_Plot<-mean(SMDOL_D_Plot$Hedges_SMDOL_D_Plot)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > soil | unweighted mean Hedges SMD of OTC on OL_D_Plot (Mean_SMDOL_D_Plot) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDOL_D_Plot
+
+
+SMDOL_D_Plot$CI_lb<-SMDOL_D_Plot$Hedges_SMDOL_D_Plot-1.96*sqrt(SMDOL_D_Plot$Hedges_SMDOL_D_Plot_VARIANCE)
+SMDOL_D_Plot$CI_ub<-SMDOL_D_Plot$Hedges_SMDOL_D_Plot+1.96*sqrt(SMDOL_D_Plot$Hedges_SMDOL_D_Plot_VARIANCE) 
+# 
+# # 
+# 
+# # https://stackoverflow.com/questions/38000128/set-separator-in-write-csv
+# write.csv(dfSummaryBD_Min, "dfSummaryBD_Min.csv")
+# write.csv(dfSummaryBD_Org, "dfSummaryBD_Org.csv")
+# write.csv(dfSummaryCN_Min, "dfSummaryCN_Min.csv")
+# write.csv(dfSummaryCN_Org, "dfSummaryCN_Org.csv")
+# write.csv(dfSummaryOL_D_Plot, "dfSummaryOL_D_Plot.csv")
+# # write.csv(dfSummarypH_Min, "dfSummarypH_Min.csv")
+# write.csv(dfSummarypH_Org, "dfSummarypH_Org.csv")
+# write.csv(dfSummarySOC_Min, "dfSummarySOC_Min.csv")
+# write.csv(dfSummarySOC_Org, "dfSummarySOC_Org.csv")
+# # write.csv(dfSummarySOM_Min, "dfSummarySOM_Min.csv")
+# write.csv(dfSummarySOM_Org, "dfSummarySOM_Org.csv")
+# write.csv(dfSummarySON_Min, "dfSummarySON_Min.csv")
+# write.csv(dfSummarySON_Org, "dfSummarySON_Org.csv")
+#
+write.csv(SMDBD_Min, file.path(output_data_dir, "SMDBD_Min.csv"))
+write.csv(SMDBD_Org, file.path(output_data_dir, "SMDBD_Org.csv"))
+write.csv(SMDCN_Min, file.path(output_data_dir, "SMDCN_Min.csv"))
+write.csv(SMDCN_Org, file.path(output_data_dir, "SMDCN_Org.csv"))
+write.csv(SMDOL_D_Plot, file.path(output_data_dir, "SMDOL_D_Plot.csv"))
+write.csv(SMDpH_Min, file.path(output_data_dir, "SMDpH_Min.csv"))  # #CHANGES: re-enabled (in TF database)
+write.csv(SMDpH_Org, file.path(output_data_dir, "SMDpH_Org.csv"))
+write.csv(SMDSOC_Min, file.path(output_data_dir, "SMDSOC_Min.csv"))
+write.csv(SMDSOC_Org, file.path(output_data_dir, "SMDSOC_Org.csv"))
+write.csv(SMDSOM_Min, file.path(output_data_dir, "SMDSOM_Min.csv"))  # #CHANGES: re-enabled (in TF database)
+write.csv(SMDSOM_Org, file.path(output_data_dir, "SMDSOM_Org.csv"))
+write.csv(SMDSON_Min, file.path(output_data_dir, "SMDSON_Min.csv"))
+write.csv(SMDSON_Org, file.path(output_data_dir, "SMDSON_Org.csv"))
+
+```
+
+
+##vegetation
+
+```{r vegetation, warnings=FALSE, echo=FALSE, message=FALSE}
+
+
+############### Graminoids ###############
+df_PLOT_LEVEL_Graminoids<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Graminoids)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+dfSummaryGraminoids<-df_PLOT_LEVEL_Graminoids %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Graminoids), SDEV=sd(Graminoids), SS=n())
+
+dfSummaryGraminoidsCTL <- dfSummaryGraminoids  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryGraminoidsOTC <- dfSummaryGraminoids  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryGraminoids <- full_join(dfSummaryGraminoidsCTL, dfSummaryGraminoidsOTC, by="Dataset_ID")
+
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDGraminoids <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryGraminoids 
+  )
+
+SMDGraminoids<-dplyr::rename(SMDGraminoids,any_of(c("Hedges_SMDGraminoids"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDGraminoids<-dplyr::rename(SMDGraminoids,any_of(c("Hedges_SMDGraminoids_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDGraminoids$Hedges_SMDGraminoids))
+if(length(CheckNA)>0) {
+SMDGraminoids<-SMDGraminoids[!((is.na(SMDGraminoids$Hedges_SMDGraminoids)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDGraminoids<-mean(SMDGraminoids$Hedges_SMDGraminoids)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > vegetation | unweighted mean Hedges SMD of OTC on Graminoids (Mean_SMDGraminoids) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDGraminoids
+
+SMDGraminoids$CI_lb<-SMDGraminoids$Hedges_SMDGraminoids-1.96*sqrt(SMDGraminoids$Hedges_SMDGraminoids_VARIANCE)
+SMDGraminoids$CI_ub<-SMDGraminoids$Hedges_SMDGraminoids+1.96*sqrt(SMDGraminoids$Hedges_SMDGraminoids_VARIANCE)
+
+
+
+############### Forbs ###############
+
+df_PLOT_LEVEL_Forbs<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Forbs)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryForbs<-df_PLOT_LEVEL_Forbs %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Forbs), SDEV=sd(Forbs), SS=n())
+
+dfSummaryForbsCTL <- dfSummaryForbs  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryForbsOTC <- dfSummaryForbs  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryForbs <- full_join(dfSummaryForbsCTL, dfSummaryForbsOTC, by="Dataset_ID")
+
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDForbs <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryForbs 
+  )
+
+SMDForbs<-dplyr::rename(SMDForbs,any_of(c("Hedges_SMDForbs"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDForbs<-dplyr::rename(SMDForbs,any_of(c("Hedges_SMDForbs_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDForbs<-SMDForbs[!((is.na(SMDForbs$Hedges_SMDForbs)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDForbs<-mean(SMDForbs$Hedges_SMDForbs)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > vegetation | unweighted mean Hedges SMD of OTC on Forbs (Mean_SMDForbs) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDForbs
+
+SMDForbs$CI_lb<-SMDForbs$Hedges_SMDForbs-1.96*sqrt(SMDForbs$Hedges_SMDForbs_VARIANCE)
+SMDForbs$CI_ub<-SMDForbs$Hedges_SMDForbs+1.96*sqrt(SMDForbs$Hedges_SMDForbs_VARIANCE)
+
+
+############### Decid_Shrubs ###############
+
+df_PLOT_LEVEL_Decid_Shrubs<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Decid_Shrubs)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryDecid_Shrubs<-df_PLOT_LEVEL_Decid_Shrubs %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Decid_Shrubs), SDEV=sd(Decid_Shrubs), SS=n())
+
+dfSummaryDecid_ShrubsCTL <- dfSummaryDecid_Shrubs  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryDecid_ShrubsOTC <- dfSummaryDecid_Shrubs  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryDecid_Shrubs <- full_join(dfSummaryDecid_ShrubsCTL, dfSummaryDecid_ShrubsOTC, by="Dataset_ID")
+
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDDecid_Shrubs <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryDecid_Shrubs 
+  )
+
+SMDDecid_Shrubs<-dplyr::rename(SMDDecid_Shrubs,any_of(c("Hedges_SMDDecid_Shrubs"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDDecid_Shrubs<-dplyr::rename(SMDDecid_Shrubs,any_of(c("Hedges_SMDDecid_Shrubs_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(SMDDecid_Shrubs$Hedges_SMDDecid_Shrubs))
+if(length(CheckNA)>0) {
+SMDDecid_Shrubs<-SMDDecid_Shrubs[!((is.na(SMDDecid_Shrubs$Hedges_SMDDecid_Shrubs)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDDecid_Shrubs<-mean(SMDDecid_Shrubs$Hedges_SMDDecid_Shrubs)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > vegetation | unweighted mean Hedges SMD of OTC on Decid_Shrubs (Mean_SMDDecid_Shrubs) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDDecid_Shrubs
+
+SMDDecid_Shrubs$CI_lb<-SMDDecid_Shrubs$Hedges_SMDDecid_Shrubs-1.96*sqrt(SMDDecid_Shrubs$Hedges_SMDDecid_Shrubs_VARIANCE)
+SMDDecid_Shrubs$CI_ub<-SMDDecid_Shrubs$Hedges_SMDDecid_Shrubs+1.96*sqrt(SMDDecid_Shrubs$Hedges_SMDDecid_Shrubs_VARIANCE)
+
+
+
+############### Evergr_Shrubs ###############
+
+df_PLOT_LEVEL_Evergr_Shrubs<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Evergr_Shrubs)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryEvergr_Shrubs<-df_PLOT_LEVEL_Evergr_Shrubs %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Evergr_Shrubs), SDEV=sd(Evergr_Shrubs), SS=n())
+
+dfSummaryEvergr_ShrubsCTL <- dfSummaryEvergr_Shrubs  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryEvergr_ShrubsOTC <- dfSummaryEvergr_Shrubs  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryEvergr_Shrubs <- full_join(dfSummaryEvergr_ShrubsCTL, dfSummaryEvergr_ShrubsOTC, by="Dataset_ID")
+
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDEvergr_Shrubs <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryEvergr_Shrubs 
+  )
+
+SMDEvergr_Shrubs<-dplyr::rename(SMDEvergr_Shrubs,any_of(c("Hedges_SMDEvergr_Shrubs"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDEvergr_Shrubs<-dplyr::rename(SMDEvergr_Shrubs,any_of(c("Hedges_SMDEvergr_Shrubs_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(SMDEvergr_Shrubs$Hedges_SMDEvergr_Shrubs))
+if(length(CheckNA)>0) {
+SMDEvergr_Shrubs<-SMDEvergr_Shrubs[!((is.na(SMDEvergr_Shrubs$Hedges_SMDEvergr_Shrubs)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDEvergr_Shrubs<-mean(SMDEvergr_Shrubs$Hedges_SMDEvergr_Shrubs)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > vegetation | unweighted mean Hedges SMD of OTC on Evergr_Shrubs (Mean_SMDEvergr_Shrubs) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDEvergr_Shrubs
+
+
+SMDEvergr_Shrubs$CI_lb<-SMDEvergr_Shrubs$Hedges_SMDEvergr_Shrubs-1.96*sqrt(SMDEvergr_Shrubs$Hedges_SMDEvergr_Shrubs_VARIANCE)
+SMDEvergr_Shrubs$CI_ub<-SMDEvergr_Shrubs$Hedges_SMDEvergr_Shrubs+1.96*sqrt(SMDEvergr_Shrubs$Hedges_SMDEvergr_Shrubs_VARIANCE)
+
+
+
+############### Mosses ###############
+
+df_PLOT_LEVEL_Mosses<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Mosses)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryMosses<-df_PLOT_LEVEL_Mosses %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Mosses), SDEV=sd(Mosses), SS=n())
+
+dfSummaryMossesCTL <- dfSummaryMosses  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryMossesOTC <- dfSummaryMosses  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryMosses <- full_join(dfSummaryMossesCTL, dfSummaryMossesOTC, by="Dataset_ID")
+
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDMosses <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryMosses 
+  )
+
+SMDMosses<-dplyr::rename(SMDMosses,any_of(c("Hedges_SMDMosses"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDMosses<-dplyr::rename(SMDMosses,any_of(c("Hedges_SMDMosses_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(SMDMosses$Hedges_SMDMosses))
+if(length(CheckNA)>0) {
+SMDMosses<-SMDMosses[!((is.na(SMDMosses$Hedges_SMDMosses)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDMosses<-mean(SMDMosses$Hedges_SMDMosses)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > vegetation | unweighted mean Hedges SMD of OTC on Mosses (Mean_SMDMosses) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDMosses
+
+
+SMDMosses$CI_lb<-SMDMosses$Hedges_SMDMosses-1.96*sqrt(SMDMosses$Hedges_SMDMosses_VARIANCE)
+SMDMosses$CI_ub<-SMDMosses$Hedges_SMDMosses+1.96*sqrt(SMDMosses$Hedges_SMDMosses_VARIANCE)
+
+
+
+
+
+############### Lichens ###############
+
+df_PLOT_LEVEL_Lichens<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Lichens)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryLichens<-df_PLOT_LEVEL_Lichens %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Lichens), SDEV=sd(Lichens), SS=n())
+
+dfSummaryLichensCTL <- dfSummaryLichens  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryLichensOTC <- dfSummaryLichens  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryLichens <- full_join(dfSummaryLichensCTL, dfSummaryLichensOTC, by="Dataset_ID")
+
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDLichens <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryLichens 
+  )
+
+SMDLichens<-dplyr::rename(SMDLichens,any_of(c("Hedges_SMDLichens"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDLichens<-dplyr::rename(SMDLichens,any_of(c("Hedges_SMDLichens_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDLichens<-SMDLichens[!((is.na(SMDLichens$Hedges_SMDLichens)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDLichens<-mean(SMDLichens$Hedges_SMDLichens)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > vegetation | unweighted mean Hedges SMD of OTC on Lichens (Mean_SMDLichens) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDLichens
+
+
+
+
+
+############### BM ###############
+
+df_PLOT_LEVEL_BM<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$BM)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryBM<-df_PLOT_LEVEL_BM %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(BM), SDEV=sd(BM), SS=n())
+
+dfSummaryBMCTL <- dfSummaryBM  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryBMOTC <- dfSummaryBM  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryBM <- full_join(dfSummaryBMCTL, dfSummaryBMOTC, by="Dataset_ID")
+
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDBM <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryBM 
+  )
+
+SMDBM<-dplyr::rename(SMDBM,any_of(c("Hedges_SMDBM"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDBM<-dplyr::rename(SMDBM,any_of(c("Hedges_SMDBM_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(SMDBM$Hedges_SMDBM))
+if(length(CheckNA)>0) {
+SMDBM<-SMDBM[!((is.na(SMDBM$Hedges_SMDBM)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDBM<-mean(SMDBM$Hedges_SMDBM)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > vegetation | unweighted mean Hedges SMD of OTC on BM (Mean_SMDBM) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDBM
+
+
+#Add confidence intervals
+SMDBM$CI_lb<-SMDBM$Hedges_SMDBM-1.96*sqrt(SMDBM$Hedges_SMDBM_VARIANCE)
+SMDBM$CI_ub<-SMDBM$Hedges_SMDBM+1.96*sqrt(SMDBM$Hedges_SMDBM_VARIANCE)
+
+
+
+
+
+
+############### Mean_H ###############
+
+df_PLOT_LEVEL_Mean_H<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Mean_H)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryMean_H<-df_PLOT_LEVEL_Mean_H %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Mean_H), SDEV=sd(Mean_H), SS=n())
+
+dfSummaryMean_HCTL <- dfSummaryMean_H  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryMean_HOTC <- dfSummaryMean_H  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryMean_H <- full_join(dfSummaryMean_HCTL, dfSummaryMean_HOTC, by="Dataset_ID")
+
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDMean_H <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryMean_H 
+  )
+
+SMDMean_H<-dplyr::rename(SMDMean_H,any_of(c("Hedges_SMDMean_H"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDMean_H<-dplyr::rename(SMDMean_H,any_of(c("Hedges_SMDMean_H_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(SMDMean_H$Hedges_SMDMean_H))
+if(length(CheckNA)>0) {
+SMDMean_H<-SMDMean_H[!((is.na(SMDMean_H$Hedges_SMDMean_H)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDMean_H<-mean(SMDMean_H$Hedges_SMDMean_H)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | Hedges SMD (standardized mean diff) > vegetation | unweighted mean Hedges SMD of OTC on Mean_H (Mean_SMDMean_H) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMDMean_H
+
+SMDMean_H$CI_lb<-SMDMean_H$Hedges_SMDMean_H-1.96*sqrt(SMDMean_H$Hedges_SMDMean_H_VARIANCE)
+SMDMean_H$CI_ub<-SMDMean_H$Hedges_SMDMean_H+1.96*sqrt(SMDMean_H$Hedges_SMDMean_H_VARIANCE)
+
+
+# 
+write.csv(dfSummaryMean_H, file.path(output_data_dir, "dfSummaryMean_H.csv"))
+write.csv(dfSummaryBM, file.path(output_data_dir, "dfSummaryBM.csv"))
+write.csv(dfSummaryGraminoids, file.path(output_data_dir, "dfSummaryGraminoids.csv"))
+write.csv(dfSummaryForbs, file.path(output_data_dir, "dfSummaryForbs.csv"))
+write.csv(dfSummaryEvergr_Shrubs, file.path(output_data_dir, "dfSummaryEvergr_Shrubs.csv"))
+write.csv(dfSummaryDecid_Shrubs, file.path(output_data_dir, "dfSummaryDecid_Shrubs.csv"))
+write.csv(dfSummaryMosses, file.path(output_data_dir, "dfSummaryMosses.csv"))
+write.csv(dfSummaryLichens, file.path(output_data_dir, "dfSummaryLichens.csv"))
+#
+#
+write.csv(SMDGraminoids, file.path(output_data_dir, "SMDGraminoids.csv"))
+write.csv(SMDForbs, file.path(output_data_dir, "SMDForbs.csv"))
+write.csv(SMDDecid_Shrubs, file.path(output_data_dir, "SMDDecid_Shrubs.csv"))
+write.csv(SMDEvergr_Shrubs, file.path(output_data_dir, "SMDEvergr_Shrubs.csv"))
+write.csv(SMDMosses, file.path(output_data_dir, "SMDMosses.csv"))
+write.csv(SMDLichens, file.path(output_data_dir, "SMDLichens.csv"))
+write.csv(SMDBM, file.path(output_data_dir, "SMDBM.csv"))
+write.csv(SMDMean_H, file.path(output_data_dir, "SMDMean_H.csv"))
+# #
+
+
+```
+
+
+##microbial
+
+```{r microbial, echo=FALSE, eval=FALSE}
+# #CHANGES: eval=FALSE - microbial variables (Bacterial_BM_Weight, Fungal_BM_Weight, FB_Ratio) are not in the Tundra Flux database
+
+############### Bacterial_BM_Weight ###############
+
+df_PLOT_LEVEL_Bacterial_BM_Weight<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Bacterial_BM_Weight)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryBacterial_BM_Weight<-df_PLOT_LEVEL_Bacterial_BM_Weight %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Bacterial_BM_Weight), SDEV=sd(Bacterial_BM_Weight), SS=n())
+
+dfSummaryBacterial_BM_WeightCTL <- dfSummaryBacterial_BM_Weight  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryBacterial_BM_WeightOTC <- dfSummaryBacterial_BM_Weight  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryBacterial_BM_Weight <- full_join(dfSummaryBacterial_BM_WeightCTL, dfSummaryBacterial_BM_WeightOTC, by="Dataset_ID")
+
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDBacterial_BM_Weight <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryBacterial_BM_Weight 
+  )
+
+SMDBacterial_BM_Weight<-dplyr::rename(SMDBacterial_BM_Weight,any_of(c("Hedges_SMDBacterial_BM_Weight"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDBacterial_BM_Weight<-dplyr::rename(SMDBacterial_BM_Weight,any_of(c("Hedges_SMDBacterial_BM_Weight_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(SMDBacterial_BM_Weight$Hedges_SMDBacterial_BM_Weight))
+if(length(CheckNA)>0) {
+SMDBacterial_BM_Weight<-SMDBacterial_BM_Weight[!((is.na(SMDBacterial_BM_Weight$Hedges_SMDBacterial_BM_Weight)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDBacterial_BM_Weight<-mean(SMDBacterial_BM_Weight$Hedges_SMDBacterial_BM_Weight)
+Mean_SMDBacterial_BM_Weight
+
+
+SMDBacterial_BM_Weight$CI_lb<-SMDBacterial_BM_Weight$Hedges_SMDBacterial_BM_Weight-1.96*sqrt(SMDBacterial_BM_Weight$Hedges_SMDBacterial_BM_Weight_VARIANCE)
+SMDBacterial_BM_Weight$CI_ub<-SMDBacterial_BM_Weight$Hedges_SMDBacterial_BM_Weight+1.96*sqrt(SMDBacterial_BM_Weight$Hedges_SMDBacterial_BM_Weight_VARIANCE)
+
+
+
+############### Fungal_BM_Weight ###############
+
+df_PLOT_LEVEL_Fungal_BM_Weight<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Fungal_BM_Weight)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryFungal_BM_Weight<-df_PLOT_LEVEL_Fungal_BM_Weight %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Fungal_BM_Weight), SDEV=sd(Fungal_BM_Weight), SS=n())
+
+dfSummaryFungal_BM_WeightCTL <- dfSummaryFungal_BM_Weight  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryFungal_BM_WeightOTC <- dfSummaryFungal_BM_Weight  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryFungal_BM_Weight <- full_join(dfSummaryFungal_BM_WeightCTL, dfSummaryFungal_BM_WeightOTC, by="Dataset_ID")
+
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDFungal_BM_Weight <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryFungal_BM_Weight 
+  )
+
+SMDFungal_BM_Weight<-dplyr::rename(SMDFungal_BM_Weight,any_of(c("Hedges_SMDFungal_BM_Weight"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDFungal_BM_Weight<-dplyr::rename(SMDFungal_BM_Weight,any_of(c("Hedges_SMDFungal_BM_Weight_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(SMDFungal_BM_Weight$Hedges_SMDFungal_BM_Weight))
+if(length(CheckNA)>0) {
+SMDFungal_BM_Weight<-SMDFungal_BM_Weight[!((is.na(SMDFungal_BM_Weight$Hedges_SMDFungal_BM_Weight)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDFungal_BM_Weight<-mean(SMDFungal_BM_Weight$Hedges_SMDFungal_BM_Weight)
+Mean_SMDFungal_BM_Weight
+
+
+#Add confidence intervals
+SMDFungal_BM_Weight$CI_lb<-SMDFungal_BM_Weight$Hedges_SMDFungal_BM_Weight-1.96*sqrt(SMDFungal_BM_Weight$Hedges_SMDFungal_BM_Weight_VARIANCE)
+SMDFungal_BM_Weight$CI_ub<-SMDFungal_BM_Weight$Hedges_SMDFungal_BM_Weight+1.96*sqrt(SMDFungal_BM_Weight$Hedges_SMDFungal_BM_Weight_VARIANCE)
+
+
+
+
+
+############### FB_Ratio ###############
+
+df_PLOT_LEVEL_FB_Ratio<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$FB_Ratio)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryFB_Ratio<-df_PLOT_LEVEL_FB_Ratio %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(FB_Ratio), SDEV=sd(FB_Ratio), SS=n())
+
+dfSummaryFB_RatioCTL <- dfSummaryFB_Ratio  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryFB_RatioOTC <- dfSummaryFB_Ratio  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryFB_Ratio <- full_join(dfSummaryFB_RatioCTL, dfSummaryFB_RatioOTC, by="Dataset_ID")
+
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+SMDFB_Ratio <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryFB_Ratio 
+  )
+
+SMDFB_Ratio<-dplyr::rename(SMDFB_Ratio,any_of(c("Hedges_SMDFB_Ratio"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMDFB_Ratio<-dplyr::rename(SMDFB_Ratio,any_of(c("Hedges_SMDFB_Ratio_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(SMDFB_Ratio$Hedges_SMDFB_Ratio))
+if(length(CheckNA)>0) {
+SMDFB_Ratio<-SMDFB_Ratio[!((is.na(SMDFB_Ratio$Hedges_SMDFB_Ratio)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_SMDFB_Ratio<-mean(SMDFB_Ratio$Hedges_SMDFB_Ratio)
+Mean_SMDFB_Ratio
+
+
+SMDFB_Ratio$CI_lb<-SMDFB_Ratio$Hedges_SMDFB_Ratio-1.96*sqrt(SMDFB_Ratio$Hedges_SMDFB_Ratio_VARIANCE)
+SMDFB_Ratio$CI_ub<-SMDFB_Ratio$Hedges_SMDFB_Ratio+1.96*sqrt(SMDFB_Ratio$Hedges_SMDFB_Ratio_VARIANCE)
+
+# 
+write.csv(dfSummaryBacterial_BM_Weight, file.path(output_data_dir, "dfSummaryBacterial_BM_Weight.csv"))
+write.csv(dfSummaryFungal_BM_Weight, file.path(output_data_dir, "dfSummaryFungal_BM_Weight.csv"))
+write.csv(dfSummaryFB_Ratio, file.path(output_data_dir, "dfSummaryFB_Ratio.csv"))
+
+write.csv(SMDBacterial_BM_Weight, file.path(output_data_dir, "SMDBacterial_BM_Weight.csv"))
+write.csv(SMDFungal_BM_Weight, file.path(output_data_dir, "SMDFungal_BM_Weight.csv"))
+write.csv(SMDFB_Ratio, file.path(output_data_dir, "SMDFB_Ratio.csv"))
+
+```
+
+# Comment by Flavia: Be cautious on what follows and double check if all of the above calculated values of the drivers are good to proceed with.
+
+## overview df
+
+```{r  Merge climate, soil, vegetation, microbial drivers into 1 df: define factors }
+# dir()
+SMDAT$Dataset_ID<-as.factor(SMDAT$Dataset_ID)
+SMDST$Dataset_ID<-as.factor(SMDST$Dataset_ID)
+SMDSM$Dataset_ID<-as.factor(SMDSM$Dataset_ID)
+
+SMDSOM_Org$Dataset_ID<-as.factor(SMDSOM_Org$Dataset_ID)
+SMDSOM_Min$Dataset_ID<-as.factor(SMDSOM_Min$Dataset_ID)  # #CHANGES: re-enabled (in TF database)
+SMDSOC_Org$Dataset_ID<-as.factor(SMDSOC_Org$Dataset_ID)
+SMDSOC_Min$Dataset_ID<-as.factor(SMDSOC_Min$Dataset_ID)
+SMDSON_Org$Dataset_ID<-as.factor(SMDSON_Org$Dataset_ID)
+SMDSON_Min$Dataset_ID<-as.factor(SMDSON_Min$Dataset_ID)
+SMDCN_Org$Dataset_ID<-as.factor(SMDCN_Org$Dataset_ID)
+SMDCN_Min$Dataset_ID<-as.factor(SMDCN_Min$Dataset_ID)
+SMDpH_Org$Dataset_ID<-as.factor(SMDpH_Org$Dataset_ID)
+SMDpH_Min$Dataset_ID<-as.factor(SMDpH_Min$Dataset_ID)  # #CHANGES: re-enabled (in TF database)
+SMDBD_Org$Dataset_ID<-as.factor(SMDBD_Org$Dataset_ID)
+SMDBD_Min$Dataset_ID<-as.factor(SMDBD_Min$Dataset_ID)
+SMDOL_D_Plot$Dataset_ID<-as.factor(SMDOL_D_Plot$Dataset_ID)
+
+SMDGraminoids$Dataset_ID<-as.factor(SMDGraminoids$Dataset_ID)
+SMDForbs$Dataset_ID<-as.factor(SMDForbs$Dataset_ID)
+SMDDecid_Shrubs$Dataset_ID<-as.factor(SMDDecid_Shrubs$Dataset_ID)
+SMDEvergr_Shrubs$Dataset_ID<-as.factor(SMDEvergr_Shrubs$Dataset_ID)
+SMDMosses$Dataset_ID<-as.factor(SMDMosses$Dataset_ID)
+SMDLichens$Dataset_ID<-as.factor(SMDLichens$Dataset_ID)
+SMDBM$Dataset_ID<-as.factor(SMDBM$Dataset_ID)
+SMDMean_H$Dataset_ID<-as.factor(SMDMean_H$Dataset_ID)
+
+# SMDBacterial_BM_Weight$Dataset_ID<-as.factor(SMDBacterial_BM_Weight$Dataset_ID)  # #CHANGES: microbial not in TF database
+# SMDFungal_BM_Weight$Dataset_ID<-as.factor(SMDFungal_BM_Weight$Dataset_ID)  # #CHANGES: microbial not in TF database
+# SMDFB_Ratio$Dataset_ID<-as.factor(SMDFB_Ratio$Dataset_ID)  # #CHANGES: microbial not in TF database
+
+```
+
+```{r Merge climate 2, soil, vegetation, microbial drivers into 1 df: do merge}
+#CHANGE: chunk renamed from 'Merge climate' to 'Merge climate 2' (duplicate label)
+# drivers<-read.csv(file.path(data_dir, "Dataset_ID.csv"))  # #CHANGES: Maes et al. dataset list no longer used
+drivers<-data.frame(Dataset_ID = sort(unique(as.character(DS_final$Dataset_ID))))  # #CHANGES: all TF datasets (site x year)
+
+drivers<-dplyr::rename(drivers,any_of(c("Dataset_ID"="ï..Dataset_ID")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers$Dataset_ID<-as.factor(drivers$Dataset_ID)
+
+drivers<-full_join(drivers, dfSummary_AT[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("AirTemp_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDAT[ , c("Dataset_ID", "Hedges_SMDAT")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_AT"="Hedges_SMDAT")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, dfSummary_ST[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SoilTemp_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDST[ , c("Dataset_ID", "Hedges_SMDST")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_ST"="Hedges_SMDST")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, dfSummary_SM[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SoilMoist_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDSM[ , c("Dataset_ID", "Hedges_SMDSM")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_SM"="Hedges_SMDSM")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+
+
+
+drivers<-full_join(drivers, dfSummarySOM_Org[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SOM_Org_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDSOM_Org[ , c("Dataset_ID", "Hedges_SMDSOM_Org")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_SOM_Org"="Hedges_SMDSOM_Org")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+# 
+drivers<-full_join(drivers, dfSummarySOM_Min[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))  # #CHANGES: re-enabled (in TF database)
+drivers<-dplyr::rename(drivers,any_of(c("SOM_Min_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed  # #CHANGES: re-enabled (in TF database)
+drivers<-full_join(drivers, SMDSOM_Min[ , c("Dataset_ID", "Hedges_SMDSOM_Min")], by=c("Dataset_ID"))  # #CHANGES: re-enabled (in TF database)
+drivers<-dplyr::rename(drivers,any_of(c("SMD_SOM_Min"="Hedges_SMDSOM_Min")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed  # #CHANGES: re-enabled (in TF database)
+
+
+drivers<-full_join(drivers, dfSummarySOC_Org[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SOC_Org_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDSOC_Org[ , c("Dataset_ID", "Hedges_SMDSOC_Org")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_SOC_Org"="Hedges_SMDSOC_Org")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, dfSummarySOC_Min[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SOC_Min_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDSOC_Min[ , c("Dataset_ID", "Hedges_SMDSOC_Min")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_SOC_Min"="Hedges_SMDSOC_Min")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+drivers<-full_join(drivers, dfSummarySON_Org[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SON_Org_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDSON_Org[ , c("Dataset_ID", "Hedges_SMDSON_Org")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_SON_Org"="Hedges_SMDSON_Org")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, dfSummarySON_Min[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SON_Min_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDSON_Min[ , c("Dataset_ID", "Hedges_SMDSON_Min")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_SON_Min"="Hedges_SMDSON_Min")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+
+
+drivers<-full_join(drivers, dfSummaryCN_Org[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("CN_Org_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDCN_Org[ , c("Dataset_ID", "Hedges_SMDCN_Org")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_CN_Org"="Hedges_SMDCN_Org")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, dfSummaryCN_Min[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("CN_Min_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDCN_Min[ , c("Dataset_ID", "Hedges_SMDCN_Min")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_CN_Min"="Hedges_SMDCN_Min")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, dfSummarypH_Org[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("pH_Org_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDpH_Org[ , c("Dataset_ID", "Hedges_SMDpH_Org")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_pH_Org"="Hedges_SMDpH_Org")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+# 
+drivers<-full_join(drivers, dfSummarypH_Min[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))  # #CHANGES: re-enabled (in TF database)
+drivers<-dplyr::rename(drivers,any_of(c("pH_Min_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed  # #CHANGES: re-enabled (in TF database)
+drivers<-full_join(drivers, SMDpH_Min[ , c("Dataset_ID", "Hedges_SMDpH_Min")], by=c("Dataset_ID"))  # #CHANGES: re-enabled (in TF database)
+drivers<-dplyr::rename(drivers,any_of(c("SMD_pH_Min"="Hedges_SMDpH_Min")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed  # #CHANGES: re-enabled (in TF database)
+
+drivers<-full_join(drivers, dfSummaryBD_Org[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("BD_Org_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDBD_Org[ , c("Dataset_ID", "Hedges_SMDBD_Org")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_BD_Org"="Hedges_SMDBD_Org")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, dfSummaryBD_Min[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("BD_Min_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDBD_Min[ , c("Dataset_ID", "Hedges_SMDBD_Min")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_BD_Min"="Hedges_SMDBD_Min")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+
+drivers<-full_join(drivers, dfSummaryOL_D_Plot[ , c("Dataset_ID", "MEAN_CTL")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("OL_D_Plot_CTL"="MEAN_CTL")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+drivers<-full_join(drivers, SMDOL_D_Plot[ , c("Dataset_ID", "Hedges_SMDOL_D_Plot")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_OL_D_Plot"="Hedges_SMDOL_D_Plot")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+
+
+
+
+
+
+
+
+drivers<-full_join(drivers, SMDGraminoids[ , c("Dataset_ID", "Hedges_SMDGraminoids")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_Graminoids"="Hedges_SMDGraminoids")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, SMDForbs[ , c("Dataset_ID", "Hedges_SMDForbs")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_Forbs"="Hedges_SMDForbs")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, SMDDecid_Shrubs[ , c("Dataset_ID", "Hedges_SMDDecid_Shrubs")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_Decid_Shrubs"="Hedges_SMDDecid_Shrubs")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, SMDEvergr_Shrubs[ , c("Dataset_ID", "Hedges_SMDEvergr_Shrubs")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_Evergr_Shrubs"="Hedges_SMDEvergr_Shrubs")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, SMDMosses[ , c("Dataset_ID", "Hedges_SMDMosses")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_Mosses"="Hedges_SMDMosses")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, SMDLichens[ , c("Dataset_ID", "Hedges_SMDLichens")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_Lichens"="Hedges_SMDLichens")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, SMDBM[ , c("Dataset_ID", "Hedges_SMDBM")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_BM"="Hedges_SMDBM")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+drivers<-full_join(drivers, SMDMean_H[ , c("Dataset_ID", "Hedges_SMDMean_H")], by=c("Dataset_ID"))
+drivers<-dplyr::rename(drivers,any_of(c("SMD_Mean_H"="Hedges_SMDMean_H")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+
+# drivers<-full_join(drivers, SMDBacterial_BM_Weight[ , c("Dataset_ID", "Hedges_SMDBacterial_BM_Weight")], by=c("Dataset_ID"))  # #CHANGES: microbial not in TF database
+# drivers<-dplyr::rename(drivers,any_of(c("SMD_Bacterial_BM_Weight"="Hedges_SMDBacterial_BM_Weight")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+# drivers<-full_join(drivers, SMDFungal_BM_Weight[ , c("Dataset_ID", "Hedges_SMDFungal_BM_Weight")], by=c("Dataset_ID"))  # #CHANGES: microbial not in TF database
+# drivers<-dplyr::rename(drivers,any_of(c("SMD_Fungal_BM_Weight"="Hedges_SMDFungal_BM_Weight")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+# drivers<-full_join(drivers, SMDFB_Ratio[ , c("Dataset_ID", "Hedges_SMDFB_Ratio")], by=c("Dataset_ID"))  # #CHANGES: microbial not in TF database
+# drivers<-dplyr::rename(drivers,any_of(c("SMD_FB_Ratio"="Hedges_SMDFB_Ratio")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+names(drivers)
+# #CHANGES: col_order extended with SOM_Min_CTL, pH_Min_CTL, SMD_SOM_Min, SMD_pH_Min (re-enabled, in TF database)
+col_order <- c("Dataset_ID", "SOM_Min_CTL", "pH_Min_CTL", "SMD_SOM_Min", "SMD_pH_Min", "AirTemp_CTL", "SoilTemp_CTL", "SoilMoist_CTL","SOM_Org_CTL",	"SOC_Org_CTL",	"SOC_Min_CTL",	"SON_Org_CTL",	"SON_Min_CTL",	"CN_Org_CTL",	"CN_Min_CTL",	"pH_Org_CTL","BD_Org_CTL","BD_Min_CTL",	"OL_D_Plot_CTL",	"SMD_AT",	"SMD_ST",	"SMD_SM",	"SMD_SOM_Org",	"SMD_SOC_Org",	"SMD_SOC_Min",	"SMD_SON_Org", 	"SMD_SON_Min",		"SMD_CN_Org",	"SMD_CN_Min",	"SMD_pH_Org",			"SMD_BD_Org",	"SMD_BD_Min",	"SMD_OL_D_Plot",		"SMD_Graminoids",	"SMD_Forbs",	"SMD_Decid_Shrubs",	"SMD_Evergr_Shrubs",	"SMD_Mosses",	"SMD_Lichens",	"SMD_BM",	"SMD_Mean_H")  # #CHANGES: removed "SMD_Bacterial_BM_Weight", "SMD_Fungal_BM_Weight", "SMD_FB_Ratio" (not in TF database)
+
+drivers <- drivers[, col_order]
+# 
+# names(drivers)
+# (col_order)
+
+
+#doublechecking values: final edits
+# remove SMD_BD_Org en Min for SVA_6_2003, 2004, 2005, 2007 (see doublechecks file) for analysis
+
+# Comment from Flavia: Where is this doublechecks file? I want to know why they removed the data.
+
+# #CHANGES: Maes et al. manual removal of SVA_6 bulk-density effect sizes not applied: TF database values are taken as ground truth
+# drivers$SMD_BD_Org[which(drivers$Dataset_ID =="SVA_6_ER_2003")]<-NA
+# drivers$SMD_BD_Org[which(drivers$Dataset_ID =="SVA_6_ER_2004")]<-NA
+# drivers$SMD_BD_Org[which(drivers$Dataset_ID =="SVA_6_ER_2005")]<-NA
+# drivers$SMD_BD_Org[which(drivers$Dataset_ID =="SVA_6_ER_2007")]<-NA
+
+# drivers$SMD_BD_Min[which(drivers$Dataset_ID =="SVA_6_ER_2003")]<-NA
+# drivers$SMD_BD_Min[which(drivers$Dataset_ID =="SVA_6_ER_2004")]<-NA
+# drivers$SMD_BD_Min[which(drivers$Dataset_ID =="SVA_6_ER_2005")]<-NA
+# drivers$SMD_BD_Min[which(drivers$Dataset_ID =="SVA_6_ER_2007")]<-NA
+
+# SMDBD_Org$Hedges_SMDBD_Org[which(SMDBD_Org$Dataset_ID =="SVA_6_ER_2003")]<-NA
+# SMDBD_Org$Hedges_SMDBD_Org[which(SMDBD_Org$Dataset_ID =="SVA_6_ER_2004")]<-NA
+# SMDBD_Org$Hedges_SMDBD_Org[which(SMDBD_Org$Dataset_ID =="SVA_6_ER_2005")]<-NA
+# SMDBD_Org$Hedges_SMDBD_Org[which(SMDBD_Org$Dataset_ID =="SVA_6_ER_2007")]<-NA
+
+# SMDBD_Min$Hedges_SMDBD_Min[which(SMDBD_Min$Dataset_ID =="SVA_6_ER_2003")]<-NA
+# SMDBD_Min$Hedges_SMDBD_Min[which(SMDBD_Min$Dataset_ID =="SVA_6_ER_2004")]<-NA
+# SMDBD_Min$Hedges_SMDBD_Min[which(SMDBD_Min$Dataset_ID =="SVA_6_ER_2005")]<-NA
+# SMDBD_Min$Hedges_SMDBD_Min[which(SMDBD_Min$Dataset_ID =="SVA_6_ER_2007")]<-NA
+
+write.csv(SMDBD_Min, file.path(output_data_dir, "SMDBD_Min.csv"))
+write.csv(SMDBD_Org, file.path(output_data_dir, "SMDBD_Org.csv"))
+
+
+
+
+
+
+write.csv(drivers, file.path(output_data_dir, "drivers.csv"))
+
+```
+
+#RMD (raw mean diff)
+##climate
+```{r climate 2, warnings=FALSE, echo=FALSE, message=FALSE}
+#CHANGE: chunk renamed from 'climate' to 'climate 2' (duplicate label)
+############### AIR TEMP (AT) ###############
+
+DS_final_AT<-DS_final[!((is.na(DS_final$Air_Temp)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummary_AT<-DS_final_AT %>% group_by(Dataset_ID, Treatment) %>% summarize(MEAN=mean(Air_Temp), SDEV=sd(Air_Temp), SS=n())
+
+dfSummary_ATCTL <- dfSummary_AT  %>% dplyr::filter(Treatment=="CTL")
+dfSummary_ATOTC <- dfSummary_AT  %>% dplyr::filter(Treatment=="OTC")
+dfSummary_AT <- full_join(dfSummary_ATCTL, dfSummary_ATOTC, by="Dataset_ID")
+
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_AT<-dplyr::rename(dfSummary_AT,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+# Calculate actual effect sizes per dataset (Raw RMD)
+RMDAT <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummary_AT 
+  )
+
+RMDAT<-dplyr::rename(RMDAT,any_of(c("RMDAT"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDAT<-dplyr::rename(RMDAT,any_of(c("RMDAT_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+Mean_RMDAT<-mean(RMDAT$RMDAT)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > climate | unweighted mean raw mean difference of OTC on AT (Mean_RMDAT) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDAT
+
+#Add confidence intervals
+RMDAT$CI_lb<-RMDAT$RMDAT-1.96*sqrt(RMDAT$RMDAT_VARIANCE)
+RMDAT$CI_ub<-RMDAT$RMDAT+1.96*sqrt(RMDAT$RMDAT_VARIANCE)
+
+
+
+############### SOIL TEMP (ST) ###############
+
+DS_final_ST<-DS_final[!((is.na(DS_final$Soil_Temp)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummary_ST<-DS_final_ST %>% group_by(Dataset_ID, Treatment) %>% summarize(MEAN=mean(Soil_Temp), SDEV=sd(Soil_Temp), SS=n())
+
+dfSummary_STCTL <- dfSummary_ST  %>% dplyr::filter(Treatment=="CTL")
+dfSummary_STOTC <- dfSummary_ST  %>% dplyr::filter(Treatment=="OTC")
+dfSummary_ST <- full_join(dfSummary_STCTL, dfSummary_STOTC, by="Dataset_ID")
+
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_ST<-dplyr::rename(dfSummary_ST,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDST <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummary_ST 
+  )
+
+RMDST<-dplyr::rename(RMDST,any_of(c("RMDST"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDST<-dplyr::rename(RMDST,any_of(c("RMDST_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+Mean_RMDST<-mean(RMDST$RMDST)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > climate | unweighted mean raw mean difference of OTC on ST (Mean_RMDST) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDST
+
+RMDST$CI_lb<-RMDST$RMDST-1.96*sqrt(RMDST$RMDST_VARIANCE)
+RMDST$CI_ub<-RMDST$RMDST+1.96*sqrt(RMDST$RMDST_VARIANCE)
+
+
+
+
+############### SOIL MOIST (SM) ###############
+
+DS_final_SM<-DS_final[!((is.na(DS_final$SM)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummary_SM<-DS_final_SM %>% group_by(Dataset_ID, Treatment) %>% summarize(MEAN=mean(SM), SDEV=sd(SM), SS=n())
+
+dfSummary_SMCTL <- dfSummary_SM  %>% dplyr::filter(Treatment=="CTL")
+dfSummary_SMOTC <- dfSummary_SM  %>% dplyr::filter(Treatment=="OTC")
+dfSummary_SM <- full_join(dfSummary_SMCTL, dfSummary_SMOTC, by="Dataset_ID")
+
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary_SM<-dplyr::rename(dfSummary_SM,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDSM <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummary_SM 
+  )
+
+RMDSM<-dplyr::rename(RMDSM,any_of(c("RMDSM"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDSM<-dplyr::rename(RMDSM,any_of(c("RMDSM_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+Mean_RMDSM<-mean(RMDSM$RMDSM)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > climate | unweighted mean raw mean difference of OTC on SM (Mean_RMDSM) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDSM
+
+RMDSM$CI_lb<-RMDSM$RMDSM-1.96*sqrt(RMDSM$RMDSM_VARIANCE)
+RMDSM$CI_ub<-RMDSM$RMDSM+1.96*sqrt(RMDSM$RMDSM_VARIANCE)
+
+# 
+# write.csv(dfSummary_AT, "dfSummaryAT.csv")
+# write.csv(dfSummary_ST, "dfSummaryST.csv")
+# write.csv(dfSummary_SM, "dfSummarySM.csv")
+
+write.csv(RMDAT, file.path(output_data_dir, "RMDAT.csv"))
+write.csv(RMDST, file.path(output_data_dir, "RMDST.csv"))
+write.csv(RMDSM, file.path(output_data_dir, "RMDSM.csv"))
+
+
+
+```
+
+
+##soil
+```{r soil 2, warnings=FALSE, echo=FALSE, message=FALSE}
+#CHANGE: chunk renamed from 'soil' to 'soil 2' (duplicate label)
+
+############### SOM_Org ###############
+
+df_PLOT_LEVEL_SOM_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SOM_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySOM_Org<-df_PLOT_LEVEL_SOM_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SOM_Org), SDEV=sd(SOM_Org), SS=n())
+
+dfSummarySOM_OrgCTL <- dfSummarySOM_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySOM_OrgOTC <- dfSummarySOM_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySOM_Org <- full_join(dfSummarySOM_OrgCTL, dfSummarySOM_OrgOTC, by="Dataset_ID")
+
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Org<-dplyr::rename(dfSummarySOM_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDSOM_Org <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySOM_Org 
+  )
+
+RMDSOM_Org<-dplyr::rename(RMDSOM_Org,any_of(c("RMDSOM_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDSOM_Org<-dplyr::rename(RMDSOM_Org,any_of(c("RMDSOM_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(RMDSOM_Org$RMDSOM_Org))
+if(length(CheckNA)>0) {
+RMDSOM_Org<-RMDSOM_Org[!((is.na(RMDSOM_Org$RMDSOM_Org)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+
+Mean_RMDSOM_Org<-mean(RMDSOM_Org$RMDSOM_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on SOM_Org (Mean_RMDSOM_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDSOM_Org
+
+RMDSOM_Org$CI_lb<-RMDSOM_Org$RMDSOM_Org-1.96*sqrt(RMDSOM_Org$RMDSOM_Org_VARIANCE)
+RMDSOM_Org$CI_ub<-RMDSOM_Org$RMDSOM_Org+1.96*sqrt(RMDSOM_Org$RMDSOM_Org_VARIANCE)
+
+# 
+# 
+# #CHANGES: block re-enabled (was commented out because the open-access Maes data lacked this variable; the TF database has it)
+############### SOM_Min ###############
+
+df_PLOT_LEVEL_SOM_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SOM_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySOM_Min<-df_PLOT_LEVEL_SOM_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SOM_Min), SDEV=sd(SOM_Min), SS=n())
+
+dfSummarySOM_MinCTL <- dfSummarySOM_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySOM_MinOTC <- dfSummarySOM_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySOM_Min <- full_join(dfSummarySOM_MinCTL, dfSummarySOM_MinOTC, by="Dataset_ID")
+
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOM_Min<-dplyr::rename(dfSummarySOM_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDSOM_Min <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySOM_Min 
+  )
+
+RMDSOM_Min<-dplyr::rename(RMDSOM_Min,any_of(c("RMDSOM_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDSOM_Min<-dplyr::rename(RMDSOM_Min,any_of(c("RMDSOM_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(RMDSOM_Min$RMDSOM_Min))
+if(length(CheckNA)>0) {
+RMDSOM_Min<-RMDSOM_Min[!((is.na(RMDSOM_Min$RMDSOM_Min)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+
+Mean_RMDSOM_Min<-mean(RMDSOM_Min$RMDSOM_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on SOM_Min (Mean_RMDSOM_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDSOM_Min
+
+
+#Add confidence intervals
+RMDSOM_Min$CI_lb<-RMDSOM_Min$RMDSOM_Min-1.96*sqrt(RMDSOM_Min$RMDSOM_Min_VARIANCE)
+RMDSOM_Min$CI_ub<-RMDSOM_Min$RMDSOM_Min+1.96*sqrt(RMDSOM_Min$RMDSOM_Min_VARIANCE)
+
+
+
+
+
+
+
+############### SOC_Org ###############
+
+df_PLOT_LEVEL_SOC_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SOC_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySOC_Org<-df_PLOT_LEVEL_SOC_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SOC_Org), SDEV=sd(SOC_Org), SS=n())
+
+dfSummarySOC_OrgCTL <- dfSummarySOC_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySOC_OrgOTC <- dfSummarySOC_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySOC_Org <- full_join(dfSummarySOC_OrgCTL, dfSummarySOC_OrgOTC, by="Dataset_ID")
+
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Org<-dplyr::rename(dfSummarySOC_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDSOC_Org <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySOC_Org 
+  )
+
+RMDSOC_Org<-dplyr::rename(RMDSOC_Org,any_of(c("RMDSOC_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDSOC_Org<-dplyr::rename(RMDSOC_Org,any_of(c("RMDSOC_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(RMDSOC_Org$RMDSOC_Org))
+rowtoremove<-as.numeric(CheckNA)
+if(length(CheckNA)>0) {
+ RMDSOC_Org <- RMDSOC_Org[-rowtoremove,]}
+
+Mean_RMDSOC_Org<-mean(RMDSOC_Org$RMDSOC_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on SOC_Org (Mean_RMDSOC_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDSOC_Org
+
+
+RMDSOC_Org$CI_lb<-RMDSOC_Org$RMDSOC_Org-1.96*sqrt(RMDSOC_Org$RMDSOC_Org_VARIANCE)
+RMDSOC_Org$CI_ub<-RMDSOC_Org$RMDSOC_Org+1.96*sqrt(RMDSOC_Org$RMDSOC_Org_VARIANCE)
+
+
+
+
+############### SOC_Min ###############
+
+df_PLOT_LEVEL_SOC_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SOC_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySOC_Min<-df_PLOT_LEVEL_SOC_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SOC_Min), SDEV=sd(SOC_Min), SS=n())
+
+dfSummarySOC_MinCTL <- dfSummarySOC_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySOC_MinOTC <- dfSummarySOC_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySOC_Min <- full_join(dfSummarySOC_MinCTL, dfSummarySOC_MinOTC, by="Dataset_ID")
+
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySOC_Min<-dplyr::rename(dfSummarySOC_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDSOC_Min <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySOC_Min 
+  )
+
+RMDSOC_Min<-dplyr::rename(RMDSOC_Min,any_of(c("RMDSOC_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDSOC_Min<-dplyr::rename(RMDSOC_Min,any_of(c("RMDSOC_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDSOC_Min$RMDSOC_Min))
+rowtoremove<-as.numeric(CheckNA)
+if(length(CheckNA)>0) {
+ RMDSOC_Min <- RMDSOC_Min[-rowtoremove,]}
+
+Mean_RMDSOC_Min<-mean(RMDSOC_Min$RMDSOC_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on SOC_Min (Mean_RMDSOC_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDSOC_Min
+
+
+RMDSOC_Min$CI_lb<-RMDSOC_Min$RMDSOC_Min-1.96*sqrt(RMDSOC_Min$RMDSOC_Min_VARIANCE)
+RMDSOC_Min$CI_ub<-RMDSOC_Min$RMDSOC_Min+1.96*sqrt(RMDSOC_Min$RMDSOC_Min_VARIANCE)
+
+
+
+
+
+
+############### SON_Org ###############
+
+df_PLOT_LEVEL_SON_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SON_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySON_Org<-df_PLOT_LEVEL_SON_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SON_Org), SDEV=sd(SON_Org), SS=n())
+
+dfSummarySON_OrgCTL <- dfSummarySON_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySON_OrgOTC <- dfSummarySON_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySON_Org <- full_join(dfSummarySON_OrgCTL, dfSummarySON_OrgOTC, by="Dataset_ID")
+
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Org<-dplyr::rename(dfSummarySON_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDSON_Org <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySON_Org 
+  )
+
+RMDSON_Org<-dplyr::rename(RMDSON_Org,any_of(c("RMDSON_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDSON_Org<-dplyr::rename(RMDSON_Org,any_of(c("RMDSON_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDSON_Org$RMDSON_Org))
+rowtoremove<-as.numeric(CheckNA)
+if(length(CheckNA)>0) {
+ RMDSON_Org <- RMDSON_Org[-rowtoremove,]}
+
+Mean_RMDSON_Org<-mean(RMDSON_Org$RMDSON_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on SON_Org (Mean_RMDSON_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDSON_Org
+
+
+RMDSON_Org$CI_lb<-RMDSON_Org$RMDSON_Org-1.96*sqrt(RMDSON_Org$RMDSON_Org_VARIANCE)
+RMDSON_Org$CI_ub<-RMDSON_Org$RMDSON_Org+1.96*sqrt(RMDSON_Org$RMDSON_Org_VARIANCE)
+
+
+
+
+############### SON_Min ###############
+
+df_PLOT_LEVEL_SON_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$SON_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarySON_Min<-df_PLOT_LEVEL_SON_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(SON_Min), SDEV=sd(SON_Min), SS=n())
+
+dfSummarySON_MinCTL <- dfSummarySON_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummarySON_MinOTC <- dfSummarySON_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummarySON_Min <- full_join(dfSummarySON_MinCTL, dfSummarySON_MinOTC, by="Dataset_ID")
+
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarySON_Min<-dplyr::rename(dfSummarySON_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDSON_Min <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarySON_Min 
+  )
+
+RMDSON_Min<-dplyr::rename(RMDSON_Min,any_of(c("RMDSON_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDSON_Min<-dplyr::rename(RMDSON_Min,any_of(c("RMDSON_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDSON_Min$RMDSON_Min))
+rowtoremove<-as.numeric(CheckNA)
+if(length(CheckNA)>0) {
+ RMDSON_Min <- RMDSON_Min[-rowtoremove,]}
+
+Mean_RMDSON_Min<-mean(RMDSON_Min$RMDSON_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on SON_Min (Mean_RMDSON_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDSON_Min
+
+
+RMDSON_Min$CI_lb<-RMDSON_Min$RMDSON_Min-1.96*sqrt(RMDSON_Min$RMDSON_Min_VARIANCE)
+RMDSON_Min$CI_ub<-RMDSON_Min$RMDSON_Min+1.96*sqrt(RMDSON_Min$RMDSON_Min_VARIANCE)
+
+
+
+############### CN_Org ###############
+
+df_PLOT_LEVEL_CN_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$CN_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryCN_Org<-df_PLOT_LEVEL_CN_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(CN_Org), SDEV=sd(CN_Org), SS=n())
+
+dfSummaryCN_OrgCTL <- dfSummaryCN_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryCN_OrgOTC <- dfSummaryCN_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryCN_Org <- full_join(dfSummaryCN_OrgCTL, dfSummaryCN_OrgOTC, by="Dataset_ID")
+
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Org<-dplyr::rename(dfSummaryCN_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDCN_Org <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryCN_Org 
+  )
+
+RMDCN_Org<-dplyr::rename(RMDCN_Org,any_of(c("RMDCN_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDCN_Org<-dplyr::rename(RMDCN_Org,any_of(c("RMDCN_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDCN_Org$RMDCN_Org))
+rowtoremove<-as.numeric(CheckNA)
+if(length(CheckNA)>0) {
+ RMDCN_Org <- RMDCN_Org[-rowtoremove,]}
+
+Mean_RMDCN_Org<-mean(RMDCN_Org$RMDCN_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on CN_Org (Mean_RMDCN_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDCN_Org
+
+RMDCN_Org$CI_lb<-RMDCN_Org$RMDCN_Org-1.96*sqrt(RMDCN_Org$RMDCN_Org_VARIANCE)
+RMDCN_Org$CI_ub<-RMDCN_Org$RMDCN_Org+1.96*sqrt(RMDCN_Org$RMDCN_Org_VARIANCE)
+
+
+
+############### CN_Min ###############
+
+df_PLOT_LEVEL_CN_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$CN_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryCN_Min<-df_PLOT_LEVEL_CN_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(CN_Min), SDEV=sd(CN_Min), SS=n())
+
+dfSummaryCN_MinCTL <- dfSummaryCN_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryCN_MinOTC <- dfSummaryCN_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryCN_Min <- full_join(dfSummaryCN_MinCTL, dfSummaryCN_MinOTC, by="Dataset_ID")
+
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryCN_Min<-dplyr::rename(dfSummaryCN_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDCN_Min <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryCN_Min 
+  )
+
+RMDCN_Min<-dplyr::rename(RMDCN_Min,any_of(c("RMDCN_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDCN_Min<-dplyr::rename(RMDCN_Min,any_of(c("RMDCN_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDCN_Min$RMDCN_Min))
+rowtoremove<-as.numeric(CheckNA)
+if(length(CheckNA)>0) {
+ RMDCN_Min <- RMDCN_Min[-rowtoremove,]}
+
+Mean_RMDCN_Min<-mean(RMDCN_Min$RMDCN_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on CN_Min (Mean_RMDCN_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDCN_Min
+
+
+RMDCN_Min$CI_lb<-RMDCN_Min$RMDCN_Min-1.96*sqrt(RMDCN_Min$RMDCN_Min_VARIANCE)
+RMDCN_Min$CI_ub<-RMDCN_Min$RMDCN_Min+1.96*sqrt(RMDCN_Min$RMDCN_Min_VARIANCE)
+
+
+
+
+
+
+
+############### pH_Org ###############
+
+df_PLOT_LEVEL_pH_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$pH_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarypH_Org<-df_PLOT_LEVEL_pH_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(pH_Org), SDEV=sd(pH_Org), SS=n())
+
+dfSummarypH_OrgCTL <- dfSummarypH_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummarypH_OrgOTC <- dfSummarypH_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummarypH_Org <- full_join(dfSummarypH_OrgCTL, dfSummarypH_OrgOTC, by="Dataset_ID")
+
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Org<-dplyr::rename(dfSummarypH_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDpH_Org <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarypH_Org 
+  )
+
+RMDpH_Org<-dplyr::rename(RMDpH_Org,any_of(c("RMDpH_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDpH_Org<-dplyr::rename(RMDpH_Org,any_of(c("RMDpH_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDpH_Org$RMDpH_Org))
+rowtoremove<-as.numeric(CheckNA)
+if(length(CheckNA)>0) {
+ RMDpH_Org <- RMDpH_Org[-rowtoremove,]}
+
+Mean_RMDpH_Org<-mean(RMDpH_Org$RMDpH_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on pH_Org (Mean_RMDpH_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDpH_Org
+
+
+#Add confidence intervals
+RMDpH_Org$CI_lb<-RMDpH_Org$RMDpH_Org-1.96*sqrt(RMDpH_Org$RMDpH_Org_VARIANCE)
+RMDpH_Org$CI_ub<-RMDpH_Org$RMDpH_Org+1.96*sqrt(RMDpH_Org$RMDpH_Org_VARIANCE)
+
+
+# 
+# 
+# #CHANGES: block re-enabled (was commented out because the open-access Maes data lacked this variable; the TF database has it)
+############### pH_Min ###############
+
+df_PLOT_LEVEL_pH_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$pH_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummarypH_Min<-df_PLOT_LEVEL_pH_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(pH_Min), SDEV=sd(pH_Min), SS=n())
+
+dfSummarypH_MinCTL <- dfSummarypH_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummarypH_MinOTC <- dfSummarypH_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummarypH_Min <- full_join(dfSummarypH_MinCTL, dfSummarypH_MinOTC, by="Dataset_ID")
+
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummarypH_Min<-dplyr::rename(dfSummarypH_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDpH_Min <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummarypH_Min 
+  )
+
+RMDpH_Min<-dplyr::rename(RMDpH_Min,any_of(c("RMDpH_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDpH_Min<-dplyr::rename(RMDpH_Min,any_of(c("RMDpH_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDpH_Min$RMDpH_Min))
+rowtoremove<-as.numeric(CheckNA)
+if(length(CheckNA)>0) {
+ RMDpH_Min <- RMDpH_Min[-rowtoremove,]}
+
+Mean_RMDpH_Min<-mean(RMDpH_Min$RMDpH_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on pH_Min (Mean_RMDpH_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDpH_Min
+
+
+RMDpH_Min$CI_lb<-RMDpH_Min$RMDpH_Min-1.96*sqrt(RMDpH_Min$RMDpH_Min_VARIANCE)
+RMDpH_Min$CI_ub<-RMDpH_Min$RMDpH_Min+1.96*sqrt(RMDpH_Min$RMDpH_Min_VARIANCE)
+
+
+
+
+
+
+
+############### BD_Org ###############
+
+df_PLOT_LEVEL_BD_Org<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$BD_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryBD_Org<-df_PLOT_LEVEL_BD_Org %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(BD_Org), SDEV=sd(BD_Org), SS=n())
+
+dfSummaryBD_OrgCTL <- dfSummaryBD_Org  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryBD_OrgOTC <- dfSummaryBD_Org  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryBD_Org <- full_join(dfSummaryBD_OrgCTL, dfSummaryBD_OrgOTC, by="Dataset_ID")
+
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Org<-dplyr::rename(dfSummaryBD_Org,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDBD_Org <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryBD_Org 
+  )
+
+RMDBD_Org<-dplyr::rename(RMDBD_Org,any_of(c("RMDBD_Org"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDBD_Org<-dplyr::rename(RMDBD_Org,any_of(c("RMDBD_Org_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDBD_Org$RMDBD_Org))
+rowtoremove<-as.numeric(CheckNA)
+if(length(CheckNA)>0) {
+ RMDBD_Org <- RMDBD_Org[-rowtoremove,]}
+
+Mean_RMDBD_Org<-mean(RMDBD_Org$RMDBD_Org)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on BD_Org (Mean_RMDBD_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDBD_Org
+
+
+RMDBD_Org$CI_lb<-RMDBD_Org$RMDBD_Org-1.96*sqrt(RMDBD_Org$RMDBD_Org_VARIANCE)
+RMDBD_Org$CI_ub<-RMDBD_Org$RMDBD_Org+1.96*sqrt(RMDBD_Org$RMDBD_Org_VARIANCE)
+
+
+
+
+############### BD_Min ###############
+
+df_PLOT_LEVEL_BD_Min<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$BD_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryBD_Min<-df_PLOT_LEVEL_BD_Min %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(BD_Min), SDEV=sd(BD_Min), SS=n())
+
+dfSummaryBD_MinCTL <- dfSummaryBD_Min  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryBD_MinOTC <- dfSummaryBD_Min  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryBD_Min <- full_join(dfSummaryBD_MinCTL, dfSummaryBD_MinOTC, by="Dataset_ID")
+
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBD_Min<-dplyr::rename(dfSummaryBD_Min,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDBD_Min <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryBD_Min 
+  )
+
+RMDBD_Min<-dplyr::rename(RMDBD_Min,any_of(c("RMDBD_Min"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDBD_Min<-dplyr::rename(RMDBD_Min,any_of(c("RMDBD_Min_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDBD_Min$RMDBD_Min))
+rowtoremove<-as.numeric(CheckNA)
+if(length(CheckNA)>0) {
+ RMDBD_Min <- RMDBD_Min[-rowtoremove,]}
+
+Mean_RMDBD_Min<-mean(RMDBD_Min$RMDBD_Min)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on BD_Min (Mean_RMDBD_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDBD_Min
+
+
+RMDBD_Min$CI_lb<-RMDBD_Min$RMDBD_Min-1.96*sqrt(RMDBD_Min$RMDBD_Min_VARIANCE)
+RMDBD_Min$CI_ub<-RMDBD_Min$RMDBD_Min+1.96*sqrt(RMDBD_Min$RMDBD_Min_VARIANCE)
+
+
+
+
+# ############### OL_D_Plot ###############
+# 
+df_PLOT_LEVEL<-dplyr::rename(df_PLOT_LEVEL,any_of(c("OL_D_Plot"="OL_D"))) #rename to avoid confusion with site vs plot level  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+df_PLOT_LEVEL_OL_D_Plot<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$OL_D_Plot)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryOL_D_Plot<-df_PLOT_LEVEL_OL_D_Plot %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(OL_D_Plot), SDEV=sd(OL_D_Plot), SS=n())
+
+dfSummaryOL_D_PlotCTL <- dfSummaryOL_D_Plot  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryOL_D_PlotOTC <- dfSummaryOL_D_Plot  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryOL_D_Plot <- full_join(dfSummaryOL_D_PlotCTL, dfSummaryOL_D_PlotOTC, by="Dataset_ID")
+
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryOL_D_Plot<-dplyr::rename(dfSummaryOL_D_Plot,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDOL_D_Plot <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryOL_D_Plot
+  )
+
+RMDOL_D_Plot<-dplyr::rename(RMDOL_D_Plot,any_of(c("RMDOL_D_Plot"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDOL_D_Plot<-dplyr::rename(RMDOL_D_Plot,any_of(c("RMDOL_D_Plot_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+# RMDOL_D_Plot<-RMDOL_D_Plot[!((is.na(RMDOL_D_Plot$RMDOL_D_Plot)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_RMDOL_D_Plot<-mean(RMDOL_D_Plot$RMDOL_D_Plot)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > soil | unweighted mean raw mean difference of OTC on OL_D_Plot (Mean_RMDOL_D_Plot) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDOL_D_Plot
+
+
+RMDOL_D_Plot$CI_lb<-RMDOL_D_Plot$RMDOL_D_Plot-1.96*sqrt(RMDOL_D_Plot$RMDOL_D_Plot_VARIANCE)
+RMDOL_D_Plot$CI_ub<-RMDOL_D_Plot$RMDOL_D_Plot+1.96*sqrt(RMDOL_D_Plot$RMDOL_D_Plot_VARIANCE) 
+# 
+# # 
+# 
+# # https://stackoverflow.com/questions/38000128/set-separator-in-write-csv
+# write.csv(dfSummaryBD_Min, "dfSummaryBD_Min.csv")
+# write.csv(dfSummaryBD_Org, "dfSummaryBD_Org.csv")
+# write.csv(dfSummaryCN_Min, "dfSummaryCN_Min.csv")
+# write.csv(dfSummaryCN_Org, "dfSummaryCN_Org.csv")
+# write.csv(dfSummaryOL_D_Plot, "dfSummaryOL_D_Plot.csv")
+# write.csv(dfSummarypH_Min, "dfSummarypH_Min.csv")
+# write.csv(dfSummarypH_Min, "dfSummarypH_Min.csv")
+# write.csv(dfSummarypH_Org, "dfSummarypH_Org.csv")
+# write.csv(dfSummarySOC_Min, "dfSummarySOC_Min.csv")
+# write.csv(dfSummarySOC_Org, "dfSummarySOC_Org.csv")
+# write.csv(dfSummarySOM_Min, "dfSummarySOM_Min.csv")
+# write.csv(dfSummarySOM_Org, "dfSummarySOM_Org.csv")
+# write.csv(dfSummarySON_Min, "dfSummarySON_Min.csv")
+# write.csv(dfSummarySON_Org, "dfSummarySON_Org.csv")
+# # 
+write.csv(RMDBD_Min, file.path(output_data_dir, "RMDBD_Min.csv"))
+write.csv(RMDBD_Org, file.path(output_data_dir, "RMDBD_Org.csv"))
+write.csv(RMDCN_Min, file.path(output_data_dir, "RMDCN_Min.csv"))
+write.csv(RMDCN_Org, file.path(output_data_dir, "RMDCN_Org.csv"))
+write.csv(RMDOL_D_Plot, file.path(output_data_dir, "RMDOL_D_Plot.csv"))
+write.csv(RMDpH_Min, file.path(output_data_dir, "RMDpH_Min.csv"))  # #CHANGES: re-enabled (in TF database)
+write.csv(RMDpH_Org, file.path(output_data_dir, "RMDpH_Org.csv"))
+write.csv(RMDSOC_Min, file.path(output_data_dir, "RMDSOC_Min.csv"))
+write.csv(RMDSOC_Org, file.path(output_data_dir, "RMDSOC_Org.csv"))
+write.csv(RMDSOM_Min, file.path(output_data_dir, "RMDSOM_Min.csv"))  # #CHANGES: re-enabled (in TF database)
+write.csv(RMDSOM_Org, file.path(output_data_dir, "RMDSOM_Org.csv"))
+write.csv(RMDSON_Min, file.path(output_data_dir, "RMDSON_Min.csv"))
+write.csv(RMDSON_Org, file.path(output_data_dir, "RMDSON_Org.csv"))
+
+```
+
+
+##vegetation
+
+```{r vegetation 2, warnings=FALSE, echo=FALSE, message=FALSE}
+#CHANGE: chunk renamed from 'vegetation' to 'vegetation 2' (duplicate label)
+
+
+############### Graminoids ###############
+df_PLOT_LEVEL_Graminoids<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Graminoids)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+dfSummaryGraminoids<-df_PLOT_LEVEL_Graminoids %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Graminoids), SDEV=sd(Graminoids), SS=n())
+
+dfSummaryGraminoidsCTL <- dfSummaryGraminoids  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryGraminoidsOTC <- dfSummaryGraminoids  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryGraminoids <- full_join(dfSummaryGraminoidsCTL, dfSummaryGraminoidsOTC, by="Dataset_ID")
+
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryGraminoids<-dplyr::rename(dfSummaryGraminoids,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDGraminoids <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryGraminoids 
+  )
+
+RMDGraminoids<-dplyr::rename(RMDGraminoids,any_of(c("RMDGraminoids"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDGraminoids<-dplyr::rename(RMDGraminoids,any_of(c("RMDGraminoids_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(RMDGraminoids$RMDGraminoids))
+if(length(CheckNA)>0) {
+RMDGraminoids<-RMDGraminoids[!((is.na(RMDGraminoids$RMDGraminoids)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_RMDGraminoids<-mean(RMDGraminoids$RMDGraminoids)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > vegetation | unweighted mean raw mean difference of OTC on Graminoids (Mean_RMDGraminoids) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDGraminoids
+
+RMDGraminoids$CI_lb<-RMDGraminoids$RMDGraminoids-1.96*sqrt(RMDGraminoids$RMDGraminoids_VARIANCE)
+RMDGraminoids$CI_ub<-RMDGraminoids$RMDGraminoids+1.96*sqrt(RMDGraminoids$RMDGraminoids_VARIANCE)
+
+
+
+############### Forbs ###############
+
+df_PLOT_LEVEL_Forbs<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Forbs)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryForbs<-df_PLOT_LEVEL_Forbs %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Forbs), SDEV=sd(Forbs), SS=n())
+
+dfSummaryForbsCTL <- dfSummaryForbs  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryForbsOTC <- dfSummaryForbs  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryForbs <- full_join(dfSummaryForbsCTL, dfSummaryForbsOTC, by="Dataset_ID")
+
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryForbs<-dplyr::rename(dfSummaryForbs,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDForbs <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryForbs 
+  )
+
+RMDForbs<-dplyr::rename(RMDForbs,any_of(c("RMDForbs"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDForbs<-dplyr::rename(RMDForbs,any_of(c("RMDForbs_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(RMDForbs$RMDForbs))
+if(length(CheckNA)>0) {
+RMDForbs<-RMDForbs[!((is.na(RMDForbs$RMDForbs)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+
+Mean_RMDForbs<-mean(RMDForbs$RMDForbs)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > vegetation | unweighted mean raw mean difference of OTC on Forbs (Mean_RMDForbs) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDForbs
+
+RMDForbs$CI_lb<-RMDForbs$RMDForbs-1.96*sqrt(RMDForbs$RMDForbs_VARIANCE)
+RMDForbs$CI_ub<-RMDForbs$RMDForbs+1.96*sqrt(RMDForbs$RMDForbs_VARIANCE)
+
+
+############### Decid_Shrubs ###############
+
+df_PLOT_LEVEL_Decid_Shrubs<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Decid_Shrubs)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryDecid_Shrubs<-df_PLOT_LEVEL_Decid_Shrubs %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Decid_Shrubs), SDEV=sd(Decid_Shrubs), SS=n())
+
+dfSummaryDecid_ShrubsCTL <- dfSummaryDecid_Shrubs  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryDecid_ShrubsOTC <- dfSummaryDecid_Shrubs  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryDecid_Shrubs <- full_join(dfSummaryDecid_ShrubsCTL, dfSummaryDecid_ShrubsOTC, by="Dataset_ID")
+
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryDecid_Shrubs<-dplyr::rename(dfSummaryDecid_Shrubs,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDDecid_Shrubs <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryDecid_Shrubs 
+  )
+
+RMDDecid_Shrubs<-dplyr::rename(RMDDecid_Shrubs,any_of(c("RMDDecid_Shrubs"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDDecid_Shrubs<-dplyr::rename(RMDDecid_Shrubs,any_of(c("RMDDecid_Shrubs_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(RMDDecid_Shrubs$RMDDecid_Shrubs))
+if(length(CheckNA)>0) {
+RMDDecid_Shrubs<-RMDDecid_Shrubs[!((is.na(RMDDecid_Shrubs$RMDDecid_Shrubs)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_RMDDecid_Shrubs<-mean(RMDDecid_Shrubs$RMDDecid_Shrubs)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > vegetation | unweighted mean raw mean difference of OTC on Decid_Shrubs (Mean_RMDDecid_Shrubs) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDDecid_Shrubs
+
+RMDDecid_Shrubs$CI_lb<-RMDDecid_Shrubs$RMDDecid_Shrubs-1.96*sqrt(RMDDecid_Shrubs$RMDDecid_Shrubs_VARIANCE)
+RMDDecid_Shrubs$CI_ub<-RMDDecid_Shrubs$RMDDecid_Shrubs+1.96*sqrt(RMDDecid_Shrubs$RMDDecid_Shrubs_VARIANCE)
+
+
+
+############### Evergr_Shrubs ###############
+
+df_PLOT_LEVEL_Evergr_Shrubs<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Evergr_Shrubs)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryEvergr_Shrubs<-df_PLOT_LEVEL_Evergr_Shrubs %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Evergr_Shrubs), SDEV=sd(Evergr_Shrubs), SS=n())
+
+dfSummaryEvergr_ShrubsCTL <- dfSummaryEvergr_Shrubs  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryEvergr_ShrubsOTC <- dfSummaryEvergr_Shrubs  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryEvergr_Shrubs <- full_join(dfSummaryEvergr_ShrubsCTL, dfSummaryEvergr_ShrubsOTC, by="Dataset_ID")
+
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryEvergr_Shrubs<-dplyr::rename(dfSummaryEvergr_Shrubs,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDEvergr_Shrubs <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryEvergr_Shrubs 
+  )
+
+RMDEvergr_Shrubs<-dplyr::rename(RMDEvergr_Shrubs,any_of(c("RMDEvergr_Shrubs"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDEvergr_Shrubs<-dplyr::rename(RMDEvergr_Shrubs,any_of(c("RMDEvergr_Shrubs_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDEvergr_Shrubs$RMDEvergr_Shrubs))
+if(length(CheckNA)>0) {
+RMDEvergr_Shrubs<-RMDEvergr_Shrubs[!((is.na(RMDEvergr_Shrubs$RMDEvergr_Shrubs)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_RMDEvergr_Shrubs<-mean(RMDEvergr_Shrubs$RMDEvergr_Shrubs)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > vegetation | unweighted mean raw mean difference of OTC on Evergr_Shrubs (Mean_RMDEvergr_Shrubs) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDEvergr_Shrubs
+
+
+RMDEvergr_Shrubs$CI_lb<-RMDEvergr_Shrubs$RMDEvergr_Shrubs-1.96*sqrt(RMDEvergr_Shrubs$RMDEvergr_Shrubs_VARIANCE)
+RMDEvergr_Shrubs$CI_ub<-RMDEvergr_Shrubs$RMDEvergr_Shrubs+1.96*sqrt(RMDEvergr_Shrubs$RMDEvergr_Shrubs_VARIANCE)
+
+
+
+############### Mosses ###############
+
+df_PLOT_LEVEL_Mosses<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Mosses)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryMosses<-df_PLOT_LEVEL_Mosses %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Mosses), SDEV=sd(Mosses), SS=n())
+
+dfSummaryMossesCTL <- dfSummaryMosses  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryMossesOTC <- dfSummaryMosses  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryMosses <- full_join(dfSummaryMossesCTL, dfSummaryMossesOTC, by="Dataset_ID")
+
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMosses<-dplyr::rename(dfSummaryMosses,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDMosses <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryMosses 
+  )
+
+RMDMosses<-dplyr::rename(RMDMosses,any_of(c("RMDMosses"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDMosses<-dplyr::rename(RMDMosses,any_of(c("RMDMosses_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+### ATTENTION: Copy-Paste Bug: The NA check runs on RMDSOM_Org instead of RMDMosses. Any NA moss effect sizes stay in, and Mean_RMDMosses becomes NA
+CheckNA<-which(is.na(RMDSOM_Org$RMDSOM_Org))
+if(length(CheckNA)>0) {
+RMDSOM_Org<-RMDSOM_Org[!((is.na(RMDSOM_Org$RMDSOM_Org)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_RMDMosses<-mean(RMDMosses$RMDMosses)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > vegetation | unweighted mean raw mean difference of OTC on Mosses (Mean_RMDMosses) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDMosses
+
+
+RMDMosses$CI_lb<-RMDMosses$RMDMosses-1.96*sqrt(RMDMosses$RMDMosses_VARIANCE)
+RMDMosses$CI_ub<-RMDMosses$RMDMosses+1.96*sqrt(RMDMosses$RMDMosses_VARIANCE)
+
+
+
+
+
+############### Lichens ###############
+
+df_PLOT_LEVEL_Lichens<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Lichens)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryLichens<-df_PLOT_LEVEL_Lichens %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Lichens), SDEV=sd(Lichens), SS=n())
+
+dfSummaryLichensCTL <- dfSummaryLichens  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryLichensOTC <- dfSummaryLichens  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryLichens <- full_join(dfSummaryLichensCTL, dfSummaryLichensOTC, by="Dataset_ID")
+
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryLichens<-dplyr::rename(dfSummaryLichens,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDLichens <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryLichens 
+  )
+
+RMDLichens<-dplyr::rename(RMDLichens,any_of(c("RMDLichens"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDLichens<-dplyr::rename(RMDLichens,any_of(c("RMDLichens_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+CheckNA<-which(is.na(RMDLichens$RMDLichens))
+if(length(CheckNA)>0) {
+RMDLichens<-RMDLichens[!((is.na(RMDLichens$RMDLichens)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_RMDLichens<-mean(RMDLichens$RMDLichens)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > vegetation | unweighted mean raw mean difference of OTC on Lichens (Mean_RMDLichens) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDLichens
+
+
+
+
+
+############### BM ###############
+
+df_PLOT_LEVEL_BM<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$BM)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryBM<-df_PLOT_LEVEL_BM %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(BM), SDEV=sd(BM), SS=n())
+
+dfSummaryBMCTL <- dfSummaryBM  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryBMOTC <- dfSummaryBM  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryBM <- full_join(dfSummaryBMCTL, dfSummaryBMOTC, by="Dataset_ID")
+
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBM<-dplyr::rename(dfSummaryBM,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDBM <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryBM 
+  )
+
+RMDBM<-dplyr::rename(RMDBM,any_of(c("RMDBM"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDBM<-dplyr::rename(RMDBM,any_of(c("RMDBM_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDBM$RMDBM))
+rowtoremove<-as.numeric(CheckNA)
+if(length(CheckNA)>0) {
+ RMDBM <- RMDBM[-rowtoremove,]}
+
+Mean_RMDBM<-mean(RMDBM$RMDBM)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > vegetation | unweighted mean raw mean difference of OTC on BM (Mean_RMDBM) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDBM
+
+
+#Add confidence intervals
+RMDBM$CI_lb<-RMDBM$RMDBM-1.96*sqrt(RMDBM$RMDBM_VARIANCE)
+RMDBM$CI_ub<-RMDBM$RMDBM+1.96*sqrt(RMDBM$RMDBM_VARIANCE)
+
+
+
+
+
+
+############### Mean_H ###############
+
+df_PLOT_LEVEL_Mean_H<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Mean_H)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryMean_H<-df_PLOT_LEVEL_Mean_H %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Mean_H), SDEV=sd(Mean_H), SS=n())
+
+dfSummaryMean_HCTL <- dfSummaryMean_H  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryMean_HOTC <- dfSummaryMean_H  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryMean_H <- full_join(dfSummaryMean_HCTL, dfSummaryMean_HOTC, by="Dataset_ID")
+
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryMean_H<-dplyr::rename(dfSummaryMean_H,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDMean_H <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryMean_H 
+  )
+
+RMDMean_H<-dplyr::rename(RMDMean_H,any_of(c("RMDMean_H"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDMean_H<-dplyr::rename(RMDMean_H,any_of(c("RMDMean_H_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDMean_H$RMDMean_H))
+if(length(CheckNA)>0) {
+RMDMean_H<-RMDMean_H[!((is.na(RMDMean_H$RMDMean_H)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_RMDMean_H<-mean(RMDMean_H$RMDMean_H)
+cat(lab_col("\n===== [WITH OUTLIERS] df_1b | RMD (raw mean diff) > vegetation | unweighted mean raw mean difference of OTC on Mean_H (Mean_RMDMean_H) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RMDMean_H
+
+RMDMean_H$CI_lb<-RMDMean_H$RMDMean_H-1.96*sqrt(RMDMean_H$RMDMean_H_VARIANCE)
+RMDMean_H$CI_ub<-RMDMean_H$RMDMean_H+1.96*sqrt(RMDMean_H$RMDMean_H_VARIANCE)
+
+
+# 
+# write.csv(dfSummaryMean_H, "dfSummaryMean_H.csv")
+# write.csv(dfSummaryBM, "dfSummaryBM.csv")
+# write.csv(dfSummaryGraminoids, "dfSummaryGraminoids.csv")
+# write.csv(dfSummaryForbs, "dfSummaryForbs.csv")
+# write.csv(dfSummaryEvergr_Shrubs, "dfSummaryEvergr_Shrubs.csv")
+# write.csv(dfSummaryDecid_Shrubs, "dfSummaryDecid_Shrubs.csv")
+# write.csv(dfSummaryMosses, "dfSummaryMosses.csv")
+# write.csv(dfSummaryLichens, "dfSummaryLichens.csv")
+# # 
+#
+write.csv(RMDGraminoids, file.path(output_data_dir, "RMDGraminoids.csv"))
+write.csv(RMDForbs, file.path(output_data_dir, "RMDForbs.csv"))
+write.csv(RMDDecid_Shrubs, file.path(output_data_dir, "RMDDecid_Shrubs.csv"))
+write.csv(RMDEvergr_Shrubs, file.path(output_data_dir, "RMDEvergr_Shrubs.csv"))
+write.csv(RMDMosses, file.path(output_data_dir, "RMDMosses.csv"))
+write.csv(RMDLichens, file.path(output_data_dir, "RMDLichens.csv"))
+write.csv(RMDBM, file.path(output_data_dir, "RMDBM.csv"))
+write.csv(RMDMean_H, file.path(output_data_dir, "RMDMean_H.csv"))
+# #
+
+
+```
+
+
+##microbial
+
+```{r microbial 2, echo=FALSE, eval=FALSE}
+# #CHANGES: eval=FALSE - microbial variables (Bacterial_BM_Weight, Fungal_BM_Weight, FB_Ratio) are not in the Tundra Flux database
+#CHANGE: chunk renamed from 'microbial' to 'microbial 2' (duplicate label)
+
+############### Bacterial_BM_Weight ###############
+
+df_PLOT_LEVEL_Bacterial_BM_Weight<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Bacterial_BM_Weight)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryBacterial_BM_Weight<-df_PLOT_LEVEL_Bacterial_BM_Weight %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Bacterial_BM_Weight), SDEV=sd(Bacterial_BM_Weight), SS=n())
+
+dfSummaryBacterial_BM_WeightCTL <- dfSummaryBacterial_BM_Weight  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryBacterial_BM_WeightOTC <- dfSummaryBacterial_BM_Weight  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryBacterial_BM_Weight <- full_join(dfSummaryBacterial_BM_WeightCTL, dfSummaryBacterial_BM_WeightOTC, by="Dataset_ID")
+
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryBacterial_BM_Weight<-dplyr::rename(dfSummaryBacterial_BM_Weight,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDBacterial_BM_Weight <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryBacterial_BM_Weight 
+  )
+
+RMDBacterial_BM_Weight<-dplyr::rename(RMDBacterial_BM_Weight,any_of(c("RMDBacterial_BM_Weight"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDBacterial_BM_Weight<-dplyr::rename(RMDBacterial_BM_Weight,any_of(c("RMDBacterial_BM_Weight_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDBacterial_BM_Weight$RMDBacterial_BM_Weight))
+if(length(CheckNA)>0) {
+RMDBacterial_BM_Weight<-RMDBacterial_BM_Weight[!((is.na(RMDBacterial_BM_Weight$RMDBacterial_BM_Weight)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_RMDBacterial_BM_Weight<-mean(RMDBacterial_BM_Weight$RMDBacterial_BM_Weight)
+Mean_RMDBacterial_BM_Weight
+
+
+RMDBacterial_BM_Weight$CI_lb<-RMDBacterial_BM_Weight$RMDBacterial_BM_Weight-1.96*sqrt(RMDBacterial_BM_Weight$RMDBacterial_BM_Weight_VARIANCE)
+RMDBacterial_BM_Weight$CI_ub<-RMDBacterial_BM_Weight$RMDBacterial_BM_Weight+1.96*sqrt(RMDBacterial_BM_Weight$RMDBacterial_BM_Weight_VARIANCE)
+
+
+
+############### Fungal_BM_Weight ###############
+
+df_PLOT_LEVEL_Fungal_BM_Weight<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$Fungal_BM_Weight)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryFungal_BM_Weight<-df_PLOT_LEVEL_Fungal_BM_Weight %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(Fungal_BM_Weight), SDEV=sd(Fungal_BM_Weight), SS=n())
+
+dfSummaryFungal_BM_WeightCTL <- dfSummaryFungal_BM_Weight  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryFungal_BM_WeightOTC <- dfSummaryFungal_BM_Weight  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryFungal_BM_Weight <- full_join(dfSummaryFungal_BM_WeightCTL, dfSummaryFungal_BM_WeightOTC, by="Dataset_ID")
+
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFungal_BM_Weight<-dplyr::rename(dfSummaryFungal_BM_Weight,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDFungal_BM_Weight <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryFungal_BM_Weight 
+  )
+
+RMDFungal_BM_Weight<-dplyr::rename(RMDFungal_BM_Weight,any_of(c("RMDFungal_BM_Weight"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDFungal_BM_Weight<-dplyr::rename(RMDFungal_BM_Weight,any_of(c("RMDFungal_BM_Weight_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDFungal_BM_Weight$RMDFungal_BM_Weight))
+if(length(CheckNA)>0) {
+RMDFungal_BM_Weight<-RMDFungal_BM_Weight[!((is.na(RMDFungal_BM_Weight$RMDFungal_BM_Weight)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_RMDFungal_BM_Weight<-mean(RMDFungal_BM_Weight$RMDFungal_BM_Weight)
+Mean_RMDFungal_BM_Weight
+
+
+#Add confidence intervals
+RMDFungal_BM_Weight$CI_lb<-RMDFungal_BM_Weight$RMDFungal_BM_Weight-1.96*sqrt(RMDFungal_BM_Weight$RMDFungal_BM_Weight_VARIANCE)
+RMDFungal_BM_Weight$CI_ub<-RMDFungal_BM_Weight$RMDFungal_BM_Weight+1.96*sqrt(RMDFungal_BM_Weight$RMDFungal_BM_Weight_VARIANCE)
+
+
+
+
+
+############### FB_Ratio ###############
+
+df_PLOT_LEVEL_FB_Ratio<-df_PLOT_LEVEL[!((is.na(df_PLOT_LEVEL$FB_Ratio)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+dfSummaryFB_Ratio<-df_PLOT_LEVEL_FB_Ratio %>% group_by(Dataset_ID, Treatment) %>% dplyr::summarize(MEAN=mean(FB_Ratio), SDEV=sd(FB_Ratio), SS=n())
+
+dfSummaryFB_RatioCTL <- dfSummaryFB_Ratio  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryFB_RatioOTC <- dfSummaryFB_Ratio  %>% dplyr::filter(Treatment=="OTC")
+dfSummaryFB_Ratio <- full_join(dfSummaryFB_RatioCTL, dfSummaryFB_RatioOTC, by="Dataset_ID")
+
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummaryFB_Ratio<-dplyr::rename(dfSummaryFB_Ratio,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+RMDFB_Ratio <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummaryFB_Ratio 
+  )
+
+RMDFB_Ratio<-dplyr::rename(RMDFB_Ratio,any_of(c("RMDFB_Ratio"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+RMDFB_Ratio<-dplyr::rename(RMDFB_Ratio,any_of(c("RMDFB_Ratio_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+
+CheckNA<-which(is.na(RMDFB_Ratio$RMDFB_Ratio))
+if(length(CheckNA)>0) {
+RMDFB_Ratio<-RMDFB_Ratio[!((is.na(RMDFB_Ratio$RMDFB_Ratio)) %in% TRUE),]}  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+Mean_RMDFB_Ratio<-mean(RMDFB_Ratio$RMDFB_Ratio)
+Mean_RMDFB_Ratio
+
+
+RMDFB_Ratio$CI_lb<-RMDFB_Ratio$RMDFB_Ratio-1.96*sqrt(RMDFB_Ratio$RMDFB_Ratio_VARIANCE)
+RMDFB_Ratio$CI_ub<-RMDFB_Ratio$RMDFB_Ratio+1.96*sqrt(RMDFB_Ratio$RMDFB_Ratio_VARIANCE)
+
+
+write.csv(dfSummaryBacterial_BM_Weight, file.path(output_data_dir, "dfSummaryBacterial_BM_Weight.csv"))
+write.csv(dfSummaryFungal_BM_Weight, file.path(output_data_dir, "dfSummaryFungal_BM_Weight.csv"))
+write.csv(dfSummaryFB_Ratio, file.path(output_data_dir, "dfSummaryFB_Ratio.csv"))
+
+write.csv(RMDBacterial_BM_Weight, file.path(output_data_dir, "RMDBacterial_BM_Weight.csv"))
+write.csv(RMDFungal_BM_Weight, file.path(output_data_dir, "RMDFungal_BM_Weight.csv"))
+write.csv(RMDFB_Ratio, file.path(output_data_dir, "RMDFB_Ratio.csv"))
+
+```
+
+#df_2 from Tundra Flux database
+```{r build df_2 from TF, echo=FALSE}
+# #CHANGES: NEW CHUNK (only addition to this script). Builds a Tundra-Flux-only replacement for
+# #CHANGES: df_2.csv (Maes et al.), which df_2a, df_2b, df_2c, df_2d, df_2f and df_3 read.
+# #CHANGES: One row per Dataset_ID (= site x year), with the same column names as df_2.csv:
+# #CHANGES:   - ER effect sizes (Hedges_SMD, ROM, ...) from df_1a (output_data/dfSummary.csv)  -> run df_1a first
+# #CHANGES:   - driver effect sizes (SMD_*) and control means (*_CTL) from the 'drivers' table above
+# #CHANGES:   - site / method metadata taken from the TF data (DS_final)
+# #CHANGES: df_2.csv columns that have NO Tundra Flux equivalent are not created:
+# #CHANGES:   Zone, Zone_mapderived, PFprob, Soil_Moist_CAT, pH_Class, Soil_C_stock, Veg_Class,
+# #CHANGES:   Ecoregion, Veg_Class_Ecoregion, NPP, microbial SMDs, Exp_Name, Location, Removal_OTC,
+# #CHANGES:   Analysis, the *_year / *_strict_years / *_no_pseudorep variants.
+
+# ER effect sizes per dataset (df_1a)
+es_ER <- read.csv(file.path(output_data_dir, "dfSummary.csv"))
+
+# site / method metadata per dataset: first non-missing value within each Dataset_ID
+first_non_na <- function(x) { x <- x[!is.na(x)]; if (length(x) == 0) NA else x[1] }
+
+meta_TF <- DS_final %>%
+  group_by(Dataset_ID) %>%
+  summarise(
+    Exp_ID            = first_non_na(Exp_ID),
+    Site              = first_non_na(Site),
+    Location          = first_non_na(Site),           # no 'Location' in TF; site name used as label
+    Country           = first_non_na(Country),
+    Altitude          = first_non_na(Altitude),
+    Latitude          = mean(N_Coord_Plot, na.rm = TRUE),
+    Longitude         = mean(E_Coord_Plot, na.rm = TRUE),
+    Year              = first_non_na(Year),
+    Temp_Annual       = first_non_na(Temp_Annual),
+    Prec_Annual       = first_non_na(Prec_Annual),
+    vegetation_type   = first_non_na(vegetation_type),
+    Exp_Warming_Start = first_non_na(Exp_Warming_Start),
+    Nr_Obs            = n(),
+    Nr_CTL_Plots      = n_distinct(Plot_ID[Treatment == "CTL"]),
+    Nr_OTC_Plots      = n_distinct(Plot_ID[Treatment == "OTC"]),
+    Height_OTC        = first_non_na(Height_OTC),
+    Plot_Size         = first_non_na(Plot_Size),
+    Flux_Plot_Size    = first_non_na(Flux_Plot_Size),
+    MM                = first_non_na(MM),
+    Time              = first_non_na(Time),
+    Machine           = first_non_na(Machine),
+    Machine_Type      = first_non_na(Machine_Type),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    Nr_Plots = Nr_CTL_Plots + Nr_OTC_Plots,
+    Duration = Year - Exp_Warming_Start   # same definition as df_2.csv (Year - Exp_Warming_Start)
+  )
+
+# driver table: use the df_2.csv names for the control means
+drivers_df2 <- drivers %>%
+  dplyr::rename(any_of(c("Air_Temp_CTL" = "AirTemp_CTL",
+                         "Soil_Temp_CTL" = "SoilTemp_CTL",
+                         "Soil_Moist_CTL" = "SoilMoist_CTL"))) %>%
+  mutate(Dataset_ID = as.character(Dataset_ID))
+
+df_2_TF <- es_ER %>%
+  mutate(Dataset_ID = as.character(Dataset_ID)) %>%
+  left_join(meta_TF, by = "Dataset_ID") %>%
+  left_join(drivers_df2, by = "Dataset_ID") %>%
+  arrange(Exp_ID, Year) %>%
+  mutate(Observation_ID = row_number()) %>%
+  relocate(Dataset_ID, Observation_ID, Exp_ID, Site, Location, Country, Altitude, Latitude, Longitude, Year)
+
+# datasets without both treatments cannot get an effect size (Hedges_SMD = NA)
+df_2_TF %>% dplyr::filter(is.na(Hedges_SMD)) %>% dplyr::select(Dataset_ID, SS_CTL, SS_OTC)
+
+dim(df_2_TF)
+write.csv(df_2_TF, file.path(output_data_dir, "df_2.csv"), row.names = FALSE)
+```

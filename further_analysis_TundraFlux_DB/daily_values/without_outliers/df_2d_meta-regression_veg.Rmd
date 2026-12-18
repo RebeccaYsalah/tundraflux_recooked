@@ -1,0 +1,1161 @@
+---
+title: "meta-regression_veg without outliers (daily values)"  # CHANGES: title marks daily-values experiment + Claude
+output:
+  html_document:
+    df_print: paged
+editor_options: 
+  chunk_output_type: inline
+---
+
+#load data
+```{r colour labels, results="asis", echo=FALSE}
+# CHANGES: colour-coded comparison labels - without outliers = bold blue + Claude
+library(crayon)  # CHANGES: colours for comparison labels + Claude
+options(crayon.enabled = TRUE, crayon.colors = 256)  # CHANGES: keep colours on when knitting (knitr is not a terminal) + Claude
+lab_col <- crayon::combine_styles(crayon::bold, crayon::make_style("royalblue"))  # CHANGES: label colour for this folder + Claude
+if (isTRUE(getOption("knitr.in.progress"))) invisible(fansi::set_knit_hooks(knitr::knit_hooks, which = c("output", "message", "warning")))  # CHANGES: show colours in knitted HTML instead of raw codes, incl. messages/warnings e.g. summarise() + Claude
+```
+
+```{r load data, include=FALSE}
+knitr::opts_chunk$set(error = TRUE)  # CHANGES: keep knitting past errors so all problems show in one run
+library("ggplot2")
+# library("plyr")  # CHANGES: plyr not available for R 4.6 - only rename() was used, now dplyr::rename()
+library("dplyr")
+library("car")
+library("tidyr")
+library("readxl")
+# library("reshape2")  # CHANGES: reshape2 not available for R 4.6 - no reshape2 functions are used
+library("tidyverse")
+library("ggrepel")
+library("tibble")
+library("ggforce")
+library("lubridate")
+library("esc")
+library("effsize")
+library("nlme") 
+library("metafor")
+library("corrplot")
+# #CHANGES: paths point to this experiment folder instead of config.R / here() of the git repository.
+# #CHANGES: exp_dir is now found with here(); no need to edit paths when the repo is moved.
+library(here)  # CHANGES: portable paths for GitHub
+source(here("config.R"))  # CHANGES: as in tundraflux_recooked (copy config_template.R to config.R)
+exp_dir <- here("daily_values", "without_outliers")  # CHANGES: relative to repo root, replaces hard-coded C:/ path + env variable
+data_dir <- exp_dir                                   # #CHANGES: inputs live in this experiment folder
+output_data_dir <- file.path(exp_dir, "output_data")  # #CHANGES: all outputs of this experiment
+dir.create(output_data_dir, showWarnings = FALSE)
+
+# df<-read.csv(file.path(data_dir, "df_2.csv")) # CHANGES: added data_dir path  # #CHANGES: Maes et al. df_2.csv no longer used
+df<-read.csv(file.path(output_data_dir, "df_2.csv")) # #CHANGES: TF-only df_2.csv built at the end of df_1b (replaces Maes et al. df_2.csv)
+df_Graminoids<-read.csv(file.path(output_data_dir, "SMDGraminoids.csv")) # CHANGES: added output_data_dir path
+df_Forbs<-read.csv(file.path(output_data_dir, "SMDForbs.csv")) # CHANGES: added output_data_dir path
+df_Decid_Shrubs<-read.csv(file.path(output_data_dir, "SMDDecid_Shrubs.csv")) # CHANGES: added output_data_dir path
+df_Evergr_Shrubs<-read.csv(file.path(output_data_dir, "SMDEvergr_Shrubs.csv")) # CHANGES: added output_data_dir path
+df_Mosses<-read.csv(file.path(output_data_dir, "SMDMosses.csv")) # CHANGES: added output_data_dir path
+df_Lichens<-read.csv(file.path(output_data_dir, "SMDLichens.csv")) # CHANGES: added output_data_dir path
+df_BM<-read.csv(file.path(output_data_dir, "SMDBM.csv")) # CHANGES: added output_data_dir path
+df_Mean_H<-read.csv(file.path(output_data_dir, "SMDMean_H.csv")) # CHANGES: added output_data_dir path
+
+
+#rename + change data type
+df<-dplyr::rename(df,any_of(c("Dataset_ID"="ï..Dataset_ID")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df$Exp_ID<-as.factor(df$Exp_ID)
+df$Site<-as.factor(df$Site)
+df$Location<-as.factor(df$Location)
+df$Country<-as.factor(df$Country)
+
+df_Graminoids<-dplyr::rename(df_Graminoids,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_Graminoids$Dataset_ID<-as.factor(df_Graminoids$Dataset_ID)
+
+df_Forbs<-dplyr::rename(df_Forbs,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_Forbs$Dataset_ID<-as.factor(df_Forbs$Dataset_ID)
+
+df_Decid_Shrubs<-dplyr::rename(df_Decid_Shrubs,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_Decid_Shrubs$Dataset_ID<-as.factor(df_Decid_Shrubs$Dataset_ID)
+
+df_Evergr_Shrubs<-dplyr::rename(df_Evergr_Shrubs,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_Evergr_Shrubs$Dataset_ID<-as.factor(df_Evergr_Shrubs$Dataset_ID)
+
+df_Mosses<-dplyr::rename(df_Mosses,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_Mosses$Dataset_ID<-as.factor(df_Mosses$Dataset_ID)
+
+df_Lichens<-dplyr::rename(df_Lichens,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_Lichens$Dataset_ID<-as.factor(df_Lichens$Dataset_ID)
+
+df_BM<-dplyr::rename(df_BM,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_BM$Dataset_ID<-as.factor(df_BM$Dataset_ID)
+
+df_Mean_H<-dplyr::rename(df_Mean_H,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_Mean_H$Dataset_ID<-as.factor(df_Mean_H$Dataset_ID)
+
+```
+
+#data check
+##numbers
+```{r data check, echo=FALSE}
+# df$SMD_Graminoids[!is.na(df$Graminoids)]
+# df$SMD_Forbs[!is.na(df$SMD_Forbs)]
+# df$SMD_Decid_Shrubs[!is.na(df$SMD_Decid_Shrubs)]
+# df$SMD_Evergr_Shrubs[!is.na(df$SMD_Evergr_Shrubs)]
+# df$SMD_Mosses[!is.na(df$SMD_Mosses)]
+# df$SMD_Lichens[!is.na(df$SMD_Lichens)]
+# df$SMD_BM[!is.na(df$SMD_BM)]
+# df$SMD_Mean_H[!is.na(df$SMD_Mean_H)]
+```
+
+##distribution
+```{r B Distribution: histograms, echo=FALSE}
+tempGraminoids<-df[!((is.na(df$SMD_Graminoids)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempGraminoids$SMD_Graminoids, xlab="SMD_Graminoids", ylab="Nr of Datasets", xlim=c(min(tempGraminoids$SMD_Graminoids)-2,max(tempGraminoids$SMD_Graminoids)+2))
+
+tempForbs<-df[!((is.na(df$SMD_Forbs)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempForbs$SMD_Forbs, xlab="SMD_Forbs", ylab="Nr of Datasets", xlim=c(min(tempForbs$SMD_Forbs)-2,max(tempForbs$SMD_Forbs)+2))
+
+tempDecid_Shrubs<-df[!((is.na(df$SMD_Decid_Shrubs)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempDecid_Shrubs$SMD_Decid_Shrubs, xlab="SMD_Decid_Shrubs", ylab="Nr of Datasets", xlim=c(min(tempDecid_Shrubs$SMD_Decid_Shrubs)-2,max(tempDecid_Shrubs$SMD_Decid_Shrubs)+2))
+
+tempEvergr_Shrubs<-df[!((is.na(df$SMD_Evergr_Shrubs)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempEvergr_Shrubs$SMD_Evergr_Shrubs, xlab="SMD_Evergr_Shrubs", ylab="Nr of Datasets", xlim=c(min(tempEvergr_Shrubs$SMD_Evergr_Shrubs)-2,max(tempEvergr_Shrubs$SMD_Evergr_Shrubs)+2))
+
+tempMosses<-df[!((is.na(df$SMD_Mosses)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempMosses$SMD_Mosses, xlab="SMD_Mosses", ylab="Nr of Datasets", xlim=c(min(tempMosses$SMD_Mosses)-2,max(tempMosses$SMD_Mosses)+2))
+
+tempLichens<-df[!((is.na(df$SMD_Lichens)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempLichens$SMD_Lichens, xlab="SMD_Lichens", ylab="Nr of Datasets", xlim=c(min(tempLichens$SMD_Lichens)-2,max(tempLichens$SMD_Lichens)+2))
+
+tempBM<-df[!((is.na(df$SMD_BM)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempBM$SMD_BM, xlab="SMD_BM", ylab="Nr of Datasets", xlim=c(min(tempBM$SMD_BM)-2,max(tempBM$SMD_BM)+2))
+
+tempMean_H<-df[!((is.na(df$SMD_Mean_H)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempMean_H$SMD_Mean_H, xlab="SMD_Mean_H", ylab="Nr of Datasets", xlim=c(min(tempMean_H$SMD_Mean_H)-2,max(tempMean_H$SMD_Mean_H)+2))
+
+```
+
+##correlation
+
+```{r B Collinearity, echo=FALSE}
+
+dfcor<-df[ , which(names(df) %in% c("SMD_Lichens", "SMD_Forbs", "SMD_Decid_Shrubs", "SMD_Evergr_Shrubs", "SMD_Mosses", "SMD_Lichens", "SMD_BM", "SMD_Mean_H"))]
+cor<- cor(dfcor, use="pairwise.complete.obs")
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | data check > correlation | correlation matrix cor =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+cor
+
+dfcor2<-df[ , which(names(df) %in% c("Hedges_SMD","SMD_Lichens", "SMD_Forbs", "SMD_Decid_Shrubs", "SMD_Evergr_Shrubs", "SMD_Mosses", "SMD_Lichens", "SMD_BM", "SMD_Mean_H"))] 
+cor2 <- cor(dfcor2, use="pairwise.complete.obs")
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | data check > correlation | correlation matrix cor2 =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+cor2
+
+par(mfrow=c(1,2))
+corrplot.mixed(cor, main="Continuous drivers") 
+corrplot.mixed(cor2, tl.cex=0.7, main="Continuous drivers and response")
+```
+
+
+##effect of OTC
+### Graminoids
+```{r Graminoids, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_Graminoids <- df_Graminoids %>% inner_join(dfsub, by="Dataset_ID")
+df_Graminoids<- df_Graminoids %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDGraminoids, Hedges_SMDGraminoids_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_Graminoids, control=list(optimizer="optim"))  # CHANGES: added optimizer="optim" - nlminb did not converge (same fix as other scripts)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | data check > effect of OTC > Graminoids | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+```
+
+# Comment by Flavia: Once again here, we're facing the problem that the data was collected in one year but is shown for several years and with the distinct command, the year the gets into the model might not be the one in which the data was actually collected.
+
+### Forbs
+```{r Forbs, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_Forbs <- df_Forbs %>% inner_join(dfsub, by="Dataset_ID")
+df_Forbs<- df_Forbs %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model2))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model2 <- rma.mv(Hedges_SMDForbs, Hedges_SMDForbs_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_Forbs)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | data check > effect of OTC > Forbs | summary(model2) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model2)
+```
+
+
+
+### Decid_Shrubs
+```{r Decid_Shrubs, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_Decid_Shrubs <- df_Decid_Shrubs %>% inner_join(dfsub, by="Dataset_ID")
+df_Decid_Shrubs<- df_Decid_Shrubs %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model3))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model3 <- rma.mv(Hedges_SMDDecid_Shrubs, Hedges_SMDDecid_Shrubs_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_Decid_Shrubs)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | data check > effect of OTC > Decid_Shrubs | summary(model3) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model3)
+```
+
+
+
+### Evergr_Shrubs
+```{r Evergr_Shrubs, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_Evergr_Shrubs <- df_Evergr_Shrubs %>% inner_join(dfsub, by="Dataset_ID")
+df_Evergr_Shrubs<- df_Evergr_Shrubs %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model4))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model4 <- rma.mv(Hedges_SMDEvergr_Shrubs, Hedges_SMDEvergr_Shrubs_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_Evergr_Shrubs)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | data check > effect of OTC > Evergr_Shrubs | summary(model4) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model4)
+```
+
+
+
+### Mosses
+```{r Mosses, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_Mosses <- df_Mosses %>% inner_join(dfsub, by="Dataset_ID")
+df_Mosses<- df_Mosses %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model5))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model5 <- rma.mv(Hedges_SMDMosses, Hedges_SMDMosses_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_Mosses)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | data check > effect of OTC > Mosses | summary(model5) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model5)
+```
+
+
+
+### Lichens
+```{r Lichens, echo=FALSE}
+# link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_Lichens <- df_Lichens %>% inner_join(dfsub, by="Dataset_ID")
+df_Lichens<- df_Lichens %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model6))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model6 <- rma.mv(Hedges_SMDLichens, Hedges_SMDLichens_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_Lichens)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | data check > effect of OTC > Lichens | summary(model6) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model6)
+```
+
+
+
+### BM
+```{r BM, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_BM <- df_BM %>% inner_join(dfsub, by="Dataset_ID")
+df_BM<- df_BM %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model7))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model7 <- rma.mv(Hedges_SMDBM, Hedges_SMDBM_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_BM)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | data check > effect of OTC > BM | summary(model7) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model7)
+```
+
+
+
+### Mean_H
+```{r Mean_H, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_Mean_H <- df_Mean_H %>% inner_join(dfsub, by="Dataset_ID")
+df_Mean_H<- df_Mean_H %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model8))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model8 <- rma.mv(Hedges_SMDMean_H, Hedges_SMDMean_H_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_Mean_H)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | data check > effect of OTC > Mean_H | summary(model8) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model8)
+```
+
+###calculate I²
+```{r}
+# https://www.metafor-project.org/doku.php/tips:i2_multilevel_multivariate#multilevel_models
+# MULTILEVEL MODELS
+
+
+#### model1 ####
+W <- diag(1/model1$vi)
+X <- model.matrix(model1)
+P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+100 * sum(model1$sigma2) / (sum(model1$sigma2) + (model1$k-model1$p)/sum(diag(P)))
+100 * model1$sigma2 / (sum(model1$sigma2) + (model1$k-model1$p)/sum(diag(P)))
+#1st number: x1% of the total variance is estimated to be due to between-cluster heterogeneity, 
+#2nd number: x2% due to within-cluster heterogeneity, 
+#remainder (100-x1-x2)% due to sampling variance.
+
+
+
+
+#### model2 ####
+W <- diag(1/model2$vi)
+X <- model.matrix(model2)
+P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+100 * sum(model2$sigma2) / (sum(model2$sigma2) + (model2$k-model2$p)/sum(diag(P)))
+100 * model2$sigma2 / (sum(model2$sigma2) + (model2$k-model2$p)/sum(diag(P)))
+#1st number: x1% of the total variance is estimated to be due to between-cluster heterogeneity, 
+#2nd number: x2% due to within-cluster heterogeneity, 
+#remainder (100-x1-x2)% due to sampling variance.
+
+
+
+#### model3 ####
+W <- diag(1/model3$vi)
+X <- model.matrix(model3)
+P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+100 * sum(model3$sigma2) / (sum(model3$sigma2) + (model3$k-model3$p)/sum(diag(P)))
+100 * model3$sigma2 / (sum(model3$sigma2) + (model3$k-model3$p)/sum(diag(P)))
+#1st number: x1% of the total variance is estimated to be due to between-cluster heterogeneity, 
+#2nd number: x2% due to within-cluster heterogeneity, 
+#remainder (100-x1-x2)% due to sampling variance.
+
+
+
+
+#### model4 ####
+W <- diag(1/model4$vi)
+X <- model.matrix(model4)
+P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+100 * sum(model4$sigma2) / (sum(model4$sigma2) + (model4$k-model4$p)/sum(diag(P)))
+100 * model4$sigma2 / (sum(model4$sigma2) + (model4$k-model4$p)/sum(diag(P)))
+#1st number: x1% of the total variance is estimated to be due to between-cluster heterogeneity, 
+#2nd number: x2% due to within-cluster heterogeneity, 
+#remainder (100-x1-x2)% due to sampling variance.
+
+
+
+
+#### model5 ####
+W <- diag(1/model5$vi)
+X <- model.matrix(model5)
+P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+100 * sum(model5$sigma2) / (sum(model5$sigma2) + (model5$k-model5$p)/sum(diag(P)))
+100 * model5$sigma2 / (sum(model5$sigma2) + (model5$k-model5$p)/sum(diag(P)))
+#1st number: x1% of the total variance is estimated to be due to between-cluster heterogeneity, 
+#2nd number: x2% due to within-cluster heterogeneity, 
+#remainder (100-x1-x2)% due to sampling variance.
+
+
+
+
+#### model6 ####
+W <- diag(1/model6$vi)
+X <- model.matrix(model6)
+P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+100 * sum(model6$sigma2) / (sum(model6$sigma2) + (model6$k-model6$p)/sum(diag(P)))
+100 * model6$sigma2 / (sum(model6$sigma2) + (model6$k-model6$p)/sum(diag(P)))
+#1st number: x1% of the total variance is estimated to be due to between-cluster heterogeneity, 
+#2nd number: x2% due to within-cluster heterogeneity, 
+#remainder (100-x1-x2)% due to sampling variance.
+
+
+
+
+#### model7 ####
+W <- diag(1/model7$vi)
+X <- model.matrix(model7)
+P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+100 * sum(model7$sigma2) / (sum(model7$sigma2) + (model7$k-model7$p)/sum(diag(P)))
+100 * model7$sigma2 / (sum(model7$sigma2) + (model7$k-model7$p)/sum(diag(P)))
+#1st number: x1% of the total variance is estimated to be due to between-cluster heterogeneity, 
+#2nd number: x2% due to within-cluster heterogeneity, 
+#remainder (100-x1-x2)% due to sampling variance.
+
+
+
+#### model8 ####
+W <- diag(1/model8$vi)
+X <- model.matrix(model8)
+P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+100 * sum(model8$sigma2) / (sum(model8$sigma2) + (model8$k-model8$p)/sum(diag(P)))
+100 * model8$sigma2 / (sum(model8$sigma2) + (model8$k-model8$p)/sum(diag(P)))
+#1st number: x1% of the total variance is estimated to be due to between-cluster heterogeneity, 
+#2nd number: x2% due to within-cluster heterogeneity, 
+#remainder (100-x1-x2)% due to sampling variance.
+
+
+
+```
+
+# Comment by Flavia: We're back to I2... I honestly still don't know what they're doing, but Chattie told me that the interpretation (x1=, x2=) is definitely wrong.
+
+#metaregression
+##model output
+
+# Comment by Flavia: The problem with the same values for several years doesn't get solved by just putting it all into the model.
+
+```{r single models, echo=FALSE}
+
+suppressWarnings(rm(RMAGRAMINOIDS))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAGRAMINOIDS<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Graminoids, control=list(optimizer="optim"))  # CHANGES: added optimizer="optim" - nlminb did not converge (same fix as other scripts)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > model output | summary(RMAGRAMINOIDS) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMAGRAMINOIDS)
+
+suppressWarnings(rm(RMAFORBS))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAFORBS<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Forbs)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > model output | summary(RMAFORBS) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMAFORBS)
+
+suppressWarnings(rm(RMADECIDSHRUBS))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMADECIDSHRUBS<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Decid_Shrubs)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > model output | summary(RMADECIDSHRUBS) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMADECIDSHRUBS)
+
+suppressWarnings(rm(RMAEVERGRSHRUBS))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAEVERGRSHRUBS<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Evergr_Shrubs)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > model output | summary(RMAEVERGRSHRUBS) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMAEVERGRSHRUBS)
+
+suppressWarnings(rm(RMAMOSSES))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAMOSSES<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Mosses)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > model output | summary(RMAMOSSES) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMAMOSSES)
+
+suppressWarnings(rm(RMALICHENS))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMALICHENS<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Lichens)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > model output | summary(RMALICHENS) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMALICHENS)
+
+suppressWarnings(rm(RMABM))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMABM<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_BM)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > model output | summary(RMABM) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMABM)
+
+suppressWarnings(rm(RMAMEANH))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAMEANH<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Mean_H, control=list(rel.tol=1e-8))
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > model output | summary(RMAMEANH) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMAMEANH)
+
+```
+##pseudoR² 
+```{r function R², echo=FALSE}
+r2_rma.mv<-function(model, null.model) { 
+
+r2.sigma <- (sum(null.model$sigma2) - sum(model$sigma2)) / sum(null.model$sigma2)
+r2.loglik <- 1 - (logLik(model) / logLik(null.model))
+return(cbind(r2.sigma,r2.loglik))
+
+}
+```
+
+# Comment by Flavia: Same issue as in script 2c: I don't understand where this formula comes from, maybe someone else can help out.
+
+```{r Pseudo R² posthoc, echo=FALSE}
+
+#Graminoids
+subset<-df %>% filter(!is.na(SMD_Graminoids))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMAGraminoids_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAGraminoids_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_Graminoids, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMAGraminoids_ml
+r2_Graminoids<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | pseudo-R2 of moderator Graminoids (r2_Graminoids; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_Graminoids #r2.loglik = used in manuscript
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | summary(RMAGraminoids_ml) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMAGraminoids_ml)
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. We not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance (try e.g. "summary(RMAGraminoids_ml)". Together with the formula of the pseudo r2, I'm really not sure what the point of this analysis is.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMAGraminoids_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMAGraminoids_ml)
+
+# CHANGE -------------------------------------
+
+
+
+#Forbs
+subset<-df %>% filter(!is.na(SMD_Forbs))
+Observation_ID_subset<-1:nrow(subset)
+
+# CHANGE ------------------------------------
+
+# RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+
+# Optimizer did not achieve convergence, therefore it's changed to optim
+
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML", control=list(optimizer="optim")) 
+
+# CHANGE ------------------------------------
+
+suppressWarnings(rm(RMAForbs_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAForbs_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_Forbs, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMAForbs_ml
+r2_Forbs<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | pseudo-R2 of moderator Forbs (r2_Forbs; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_Forbs #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. We not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMAForbs_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMAForbs_ml)
+
+# CHANGE -------------------------------------
+
+
+
+#Decid_Shrubs
+subset<-df %>% filter(!is.na(SMD_Decid_Shrubs))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+# CHANGES (12 Dec 2026): ORIGINAL fit kept below, commented out - pseudo-R2 null model for Decid_Shrubs: nlminb did not converge (without_outliers; Windows) - the stale Forbs null model then caused the anova 'outcomes not equal' error. Refitted with optimizer="uobyqa" (next line); estimates checked against other optimisers, see CHANGES.md section 10 + Claude
+# RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML", control=list(optimizer="uobyqa"))   # CHANGES (12 Dec 2026): optimizer="uobyqa" - original did not converge, see comment above + Claude
+suppressWarnings(rm(RMADecid_Shrubs_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMADecid_Shrubs_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_Decid_Shrubs, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMADecid_Shrubs_ml
+r2_Decid_Shrubs<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | pseudo-R2 of moderator Decid_Shrubs (r2_Decid_Shrubs; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_Decid_Shrubs #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. We not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMADecid_Shrubs_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMADecid_Shrubs_ml)
+
+# CHANGE -------------------------------------
+
+
+
+#Evergr_Shrubs
+subset<-df %>% filter(!is.na(SMD_Evergr_Shrubs))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMAEvergr_Shrubs_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAEvergr_Shrubs_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_Evergr_Shrubs, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMAEvergr_Shrubs_ml
+r2_Evergr_Shrubs<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | pseudo-R2 of moderator Evergr_Shrubs (r2_Evergr_Shrubs; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_Evergr_Shrubs #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. We not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMAEvergr_Shrubs_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMAEvergr_Shrubs_ml)
+
+# CHANGE -------------------------------------
+
+
+
+#Mosses
+subset<-df %>% filter(!is.na(SMD_Mosses))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMAMosses_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAMosses_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_Mosses, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMAMosses_ml
+r2_Mosses<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | pseudo-R2 of moderator Mosses (r2_Mosses; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_Mosses #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. We not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMAMosses_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMAMosses_ml)
+
+# CHANGE -------------------------------------
+
+
+
+#Lichens
+subset<-df %>% filter(!is.na(SMD_Lichens))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMALichens_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMALichens_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_Lichens, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMALichens_ml
+r2_Lichens<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | pseudo-R2 of moderator Lichens (r2_Lichens; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_Lichens #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. We not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMALichens_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMALichens_ml)
+
+# CHANGE -------------------------------------
+
+
+#BM
+subset<-df %>% filter(!is.na(SMD_BM))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMABM_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMABM_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_BM, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMABM_ml
+r2_BM<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | pseudo-R2 of moderator BM (r2_BM; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_BM #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. We not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMABM_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMABM_ml)
+
+# CHANGE -------------------------------------
+
+
+#Mean_H
+subset<-df %>% filter(!is.na(SMD_Mean_H))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMAMean_H_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAMean_H_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_Mean_H, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMAMean_H_ml
+r2_Mean_H<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | pseudo-R2 of moderator Mean_H (r2_Mean_H; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_Mean_H #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. We not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2d | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMAMean_H_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMAMean_H_ml)
+
+# CHANGE -------------------------------------
+
+```
+
+##model validation
+```{r model validation, echo=FALSE}
+
+#Graminoids
+Err<-resid(RMAGRAMINOIDS) 
+Fit<-fitted(RMAGRAMINOIDS) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="RMAAT - Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD Graminoids") #normality?
+qqnorm(Err, ylab="residuals SMD Graminoids", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_Graminoids)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_Graminoids, y=Err, xlab="Graminoids", ylab="Residuals")
+
+
+#Forbs
+Err<-resid(RMAFORBS) 
+Fit<-fitted(RMAFORBS) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="RMAAT - Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD Forbs") #normality?
+qqnorm(Err, ylab="residuals SMD Forbs", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_Forbs)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_Forbs, y=Err, xlab="Forbs", ylab="Residuals")
+
+
+
+#Decid_Shrubs
+Err<-resid(RMADECIDSHRUBS) 
+Fit<-fitted(RMADECIDSHRUBS) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="RMAAT - Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD Decid_Shrubs") #normality?
+qqnorm(Err, ylab="residuals SMD Decid_Shrubs", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_Decid_Shrubs)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_Decid_Shrubs, y=Err, xlab="Decid_Shrubs", ylab="Residuals")
+
+
+#Evergr_Shrubs
+Err<-resid(RMAEVERGRSHRUBS) 
+Fit<-fitted(RMAEVERGRSHRUBS) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="RMAAT - Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD Evergr_Shrubs") #normality?
+qqnorm(Err, ylab="residuals SMD Evergr_Shrubs", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_Evergr_Shrubs)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_Evergr_Shrubs, y=Err, xlab="Evergr_Shrubs", ylab="Residuals")
+
+#Mosses
+Err<-resid(RMAMOSSES) 
+Fit<-fitted(RMAMOSSES) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="RMAAT - Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD Mosses") #normality?
+qqnorm(Err, ylab="residuals SMD Mosses", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_Mosses)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_Mosses, y=Err, xlab="Mosses", ylab="Residuals")
+
+
+
+#Lichens
+Err<-resid(RMALICHENS) 
+Fit<-fitted(RMALICHENS) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="RMAAT - Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD Lichens") #normality?
+qqnorm(Err, ylab="residuals SMD Lichens", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_Lichens)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_Lichens, y=Err, xlab="Lichens", ylab="Residuals")
+
+
+#BM
+Err<-resid(RMABM) 
+Fit<-fitted(RMABM) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="RMAAT - Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD BM") #normality?
+qqnorm(Err, ylab="residuals SMD BM", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_BM)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_BM, y=Err, xlab="BM", ylab="Residuals")
+
+
+#Mean_H
+Err<-resid(RMAMEANH) 
+Fit<-fitted(RMAMEANH) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="RMAAT - Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD Mean_H") #normality?
+qqnorm(Err, ylab="residuals SMD Mean_H", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_Mean_H)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_Mean_H, y=Err, xlab="Mean_H", ylab="Residuals")
+
+
+
+
+```
+
+##calculate I²
+```{r}
+# https://www.metafor-project.org/doku.php/tips:i2_multilevel_multivariate#multilevel_models
+# Jackson et al 2012 approach
+
+#### GRAMINOIDS ####
+
+suppressWarnings(rm(RMAGRAMINOIDS.R))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAGRAMINOIDS.R<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Graminoids, control=list(optimizer="optim"))  # CHANGES: added optimizer="optim" (nlminb did not converge); was mods=~SMD_Lichens (copy-paste error in original; Graminoids block must use SMD_Graminoids)
+suppressWarnings(rm(RMAGRAMINOIDS.F))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAGRAMINOIDS.F<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, mods=~SMD_Graminoids)  # CHANGES: was mods=~SMD_Lichens (copy-paste error in original; Graminoids block must use SMD_Graminoids)
+
+c(100 * (vcov(RMAGRAMINOIDS.R)[1,1] - vcov(RMAGRAMINOIDS.F)[1,1]) / vcov(RMAGRAMINOIDS.R)[1,1],
+  100 * (vcov(RMAGRAMINOIDS.R)[2,2] - vcov(RMAGRAMINOIDS.F)[2,2]) / vcov(RMAGRAMINOIDS.R)[2,2])
+
+#### FORBS ####
+
+suppressWarnings(rm(RMAFORBS.R))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAFORBS.R<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Forbs)
+suppressWarnings(rm(RMAFORBS.F))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAFORBS.F<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, mods=~SMD_Forbs)
+
+c(100 * (vcov(RMAFORBS.R)[1,1] - vcov(RMAFORBS.F)[1,1]) / vcov(RMAFORBS.R)[1,1],
+  100 * (vcov(RMAFORBS.R)[2,2] - vcov(RMAFORBS.F)[2,2]) / vcov(RMAFORBS.R)[2,2])
+
+#### DECIDSHRUBS ####
+
+suppressWarnings(rm(RMADECIDSHRUBS.R))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMADECIDSHRUBS.R<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Decid_Shrubs)
+suppressWarnings(rm(RMADECIDSHRUBS.F))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMADECIDSHRUBS.F<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, mods=~SMD_Decid_Shrubs)
+
+c(100 * (vcov(RMADECIDSHRUBS.R)[1,1] - vcov(RMADECIDSHRUBS.F)[1,1]) / vcov(RMADECIDSHRUBS.R)[1,1],
+  100 * (vcov(RMADECIDSHRUBS.R)[2,2] - vcov(RMADECIDSHRUBS.F)[2,2]) / vcov(RMADECIDSHRUBS.R)[2,2])
+
+#### EVERGRSHRUBS ####
+
+suppressWarnings(rm(RMAEVERGRSHRUBS.R))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAEVERGRSHRUBS.R<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Evergr_Shrubs)
+suppressWarnings(rm(RMAEVERGRSHRUBS.F))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAEVERGRSHRUBS.F<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, mods=~SMD_Evergr_Shrubs)
+
+c(100 * (vcov(RMAEVERGRSHRUBS.R)[1,1] - vcov(RMAEVERGRSHRUBS.F)[1,1]) / vcov(RMAEVERGRSHRUBS.R)[1,1],
+  100 * (vcov(RMAEVERGRSHRUBS.R)[2,2] - vcov(RMAEVERGRSHRUBS.F)[2,2]) / vcov(RMAEVERGRSHRUBS.R)[2,2])
+
+#### MOSSES ####
+
+suppressWarnings(rm(RMAMOSSES.R))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAMOSSES.R<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Mosses)
+suppressWarnings(rm(RMAMOSSES.F))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAMOSSES.F<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, mods=~SMD_Mosses)
+
+c(100 * (vcov(RMAMOSSES.R)[1,1] - vcov(RMAMOSSES.F)[1,1]) / vcov(RMAMOSSES.R)[1,1],
+  100 * (vcov(RMAMOSSES.R)[2,2] - vcov(RMAMOSSES.F)[2,2]) / vcov(RMAMOSSES.R)[2,2])
+
+#### LICHENS ####
+
+suppressWarnings(rm(RMALICHENS.R))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMALICHENS.R<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Lichens)
+suppressWarnings(rm(RMALICHENS.F))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMALICHENS.F<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, mods=~SMD_Lichens)
+
+c(100 * (vcov(RMALICHENS.R)[1,1] - vcov(RMALICHENS.F)[1,1]) / vcov(RMALICHENS.R)[1,1],
+  100 * (vcov(RMALICHENS.R)[2,2] - vcov(RMALICHENS.F)[2,2]) / vcov(RMALICHENS.R)[2,2])
+
+#### BM ####
+
+suppressWarnings(rm(RMABM.R))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMABM.R<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_BM)
+suppressWarnings(rm(RMABM.F))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMABM.F<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, mods=~SMD_BM)
+
+c(100 * (vcov(RMABM.R)[1,1] - vcov(RMABM.F)[1,1]) / vcov(RMABM.R)[1,1],
+  100 * (vcov(RMABM.R)[2,2] - vcov(RMABM.F)[2,2]) / vcov(RMABM.R)[2,2])
+
+#### MEANH ####
+
+suppressWarnings(rm(RMAMEANH.R))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAMEANH.R<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_Mean_H,control=list(rel.tol=1e-8))
+suppressWarnings(rm(RMAMEANH.F))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAMEANH.F<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, mods=~SMD_Mean_H,control=list(rel.tol=1e-8))
+
+c(100 * (vcov(RMAMEANH.R)[1,1] - vcov(RMAMEANH.F)[1,1]) / vcov(RMAMEANH.R)[1,1],
+  100 * (vcov(RMAMEANH.R)[2,2] - vcov(RMAMEANH.F)[2,2]) / vcov(RMAMEANH.R)[2,2])
+
+
+```
+
+# Comment by Flavia: I still don't get it.
+
+## effect plots
+
+### regplot
+```{r effect plots}
+
+regplot.rma(RMAGRAMINOIDS, mod="SMD_Graminoids", xlab="SMD_Graminoids", ylab="Hedges SMD")
+
+regplot.rma(RMAFORBS, mod="SMD_Forbs", xlab="SMD_Forbs", ylab="Hedges SMD")
+
+regplot.rma(RMADECIDSHRUBS, mod="SMD_Decid_Shrubs", xlab="SMD_Decid_Shrubs", ylab="Hedges SMD")
+
+regplot.rma(RMAEVERGRSHRUBS, mod="SMD_Evergr_Shrubs", xlab="SMD_Evergr_Shrubs", ylab="Hedges SMD")
+
+regplot.rma(RMAMOSSES, mod="SMD_Mosses", xlab="SMD_Mosses", ylab="Hedges SMD")
+
+regplot.rma(RMALICHENS, mod="SMD_Lichens", xlab="SMD_Lichens", ylab="Hedges SMD")
+
+regplot.rma(RMABM, mod="SMD_BM", xlab="SMD_BM", ylab="Hedges SMD")
+
+regplot.rma(RMAMEANH, mod="SMD_Mean_H", xlab="SMD_Mean_H", ylab="Hedges SMD")
+
+```
+
+### manuscript (only sign drivers)
+#### SMD_Graminoids
+```{r SMD_Graminoids, echo=FALSE}
+if (exists("model")) rm(model)  # CHANGES: clear previous model so a failed fit cannot silently plot the Mean_H model under the Graminoids label
+
+
+
+
+
+# df #just one factor so he will only use observations available for that factor (no need to subsect)
+
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-rma.mv(Hedges_SMD,
+                       Hedges_SMD_VARIANCE,
+                       data=df,
+                       random = list(~ 1 | Exp_ID/Observation_ID, ~ Year | Exp_ID),
+                       struct="CAR",
+                       mods= ~   SMD_Graminoids, control=list(optimizer="optim"))  # CHANGES: added optimizer="optim" - nlminb did not converge (same fix as other scripts)
+# model
+
+
+
+# Extract regression line from the model
+coef(model)
+# coef(summary(RMASOILCSTOCK))
+# intrcpt SMD_Graminoids
+# 0.5325743299 0.0003941625
+intercept<-coef(model)[[1]]
+slope<-coef(model)[[2]]
+Qm<-model$QM
+p_value<-model$pval[2]
+N<-model$k
+
+###### make predictions
+
+#for which x-values?
+SMD_Graminoidsmin<-min(df$SMD_Graminoids, na.rm=T)
+SMD_Graminoidsmax<-max(df$SMD_Graminoids, na.rm=T)
+SMD_Graminoidsmean<-mean(df$SMD_Graminoids, na.rm=T)
+SMD_Graminoidssd<-sd(df$SMD_Graminoids, na.rm=T)
+
+#CIs https://www.r-bloggers.com/confidence-intervals-for-prediction-in-glmms/
+# https://search.r-project.org/CRAN/refmans/metafor/html/predict.rma.html
+predict<-as.data.frame(predict(model, newmods=cbind(seq(SMD_Graminoidsmin, SMD_Graminoidsmax, length=20)), addx=TRUE))
+predict<-dplyr::rename(predict,any_of(c("newmods"="X.SMD_Graminoids")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+# names(predict)
+
+#colorblind friendly figures!
+ cbPalette <- c("#999999", "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7")
+ # 1 grijs 2 oranje 3 blauw 4 groen 5 geel 6 blauw 7 feloranje, 8 roze
+# http://www.cookbook-r.com/Graphs/Colors_(ggplot2)/#:~:text=Solution,not%20friendly%20for%20colorblind%20viewers.
+
+
+#Model output to add to the figure as label
+  eqn <- sprintf(
+    "italic(y) == %.3g + %.3g * italic(x) * ',' ~~ italic(Qm) ~ '=' ~ %.2g * ',' ~~ italic(p) ~ '=' ~ %.1g",
+    intercept,
+    slope,
+    Qm,
+    p_value
+  )
+
+  parse(text = eqn)
+  eqn
+# https://r-graphics.org/recipe-scatter-fitlines-text  CHECK THIS SITE IF ALSO WANT TO ADD R²/p BEHIND, NOW ADDED QM INSTEAD
+
+   eqn2 <- sprintf(
+    "italic(N) == %.0f",
+   N
+  )
+
+  parse(text = eqn2)
+  eqn2
+
+
+
+
+
+
+ ######### FIGURE #######
+ pdf(file.path(output_data_dir, "Ext_Fig_3_e_daily.pdf"), width=10, height=10) # CHANGES: added output_data_dir path
+#ACTUAL DATA
+ggplot() +
+  geom_point(data=df, mapping=aes(x=SMD_Graminoids, y=Hedges_SMD), size=(1/sqrt(df$Hedges_SMD_VARIANCE)), shape=21, fill=cbPalette[1]) +
+
+
+#MODEL RESULTS
+   geom_line(color='black', data=predict, aes(x=newmods, y=pred), linewidth=0.6)+ #regression line toevoegen obv predictions rma.mv object  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_ribbon(data=predict, aes(x=newmods, ymin=ci.lb, ymax=ci.ub), linetype=2, alpha=0.1, color=cbPalette[1])+ #ribbon line confidence interval toevoegen
+
+#FORMATTING
+  # ggtitle("Soil C stock +- 95%CI") +
+  # scale_y_continuous(limits = c(-1.4,2.25), breaks=c(-2,-1,0,1,2,3))+
+  # scale_x_continuous(limits = c(40,185))+
+
+
+  # ggtitle("Zone (Mean SMD + 95%-CI)") +
+  ylab("ER Hedges SMD") +
+  xlab("SMD Graminoid cover")+#
+  geom_hline(yintercept=0.8, linetype="dashed", color = cbPalette[7], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.5, linetype="dashed", color = cbPalette[2], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.2, linetype="dashed", color = cbPalette[5], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0, linetype="dashed", color = "black", linewidth=2)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.2, linetype="dashed", color = cbPalette[1], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.5, linetype="dashed", color = cbPalette[3], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.8, linetype="dashed", color = cbPalette[6], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  geom_vline(xintercept=0, linetype="dashed",color = "grey", linewidth=0.4)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+
+  theme_classic()+
+ theme(text = element_text(size = 22), plot.title = element_text(hjust = 0.5), plot.margin=unit(c(1.2,1.2,1.2,1.2),"cm"),axis.text=element_text(size=rel(1.1))) +
+
+  # annotate("text", x=105, y=-1.4, label= "y=0.7-0.0005*x, Qm=4.2, p-val=0.04*, R²=0.17", size=8) #when I did it manual
+annotate("text",  x = SMD_Graminoidsmin, y = -1, label = eqn, parse = TRUE, hjust = 0, size=8  )+
+annotate("text",  x = SMD_Graminoidsmin, y = 2, label = eqn2, parse = TRUE, hjust = 0, size=8  )
+
+# https://stackoverflow.com/questions/28755576/add-text-to-ggplot
+# hjust and vjust explanation: https://stackoverflow.com/questions/7263849/what-do-hjust-and-vjust-do-when-making-a-plot-using-ggplot
+dev.off()
+
+```
+
+#### SMD_BM
+```{r SMD_BM, echo=FALSE}
+
+
+
+
+
+# df #just one factor so he will only use observations available for that factor (no need to subsect)
+
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-rma.mv(Hedges_SMD,
+                       Hedges_SMD_VARIANCE,
+                       data=df,
+                       random = list(~ 1 | Exp_ID/Observation_ID, ~ Year | Exp_ID),
+                       struct="CAR",
+                       mods= ~   SMD_BM  )
+# model
+
+
+
+# Extract regression line from the model
+coef(model)
+# coef(summary(RMASOILCSTOCK))
+# intrcpt SMD_BM
+# 0.5325743299 0.0003941625
+intercept<-coef(model)[[1]]
+slope<-coef(model)[[2]]
+Qm<-model$QM
+p_value<-model$pval[2]
+N<-model$k
+
+###### make predictions
+
+#for which x-values?
+SMD_BMmin<-min(df$SMD_BM, na.rm=T)
+SMD_BMmax<-max(df$SMD_BM, na.rm=T)
+SMD_BMmean<-mean(df$SMD_BM, na.rm=T)
+SMD_BMsd<-sd(df$SMD_BM, na.rm=T)
+
+#CIs https://www.r-bloggers.com/confidence-intervals-for-prediction-in-glmms/
+# https://search.r-project.org/CRAN/refmans/metafor/html/predict.rma.html
+predict<-as.data.frame(predict(model, newmods=cbind(seq(SMD_BMmin, SMD_BMmax, length=20)), addx=TRUE))
+predict<-dplyr::rename(predict,any_of(c("newmods"="X.SMD_BM")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+# names(predict)
+
+#colorblind friendly figures!
+ cbPalette <- c("#999999", "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7")
+ # 1 grijs 2 oranje 3 blauw 4 groen 5 geel 6 blauw 7 feloranje, 8 roze
+# http://www.cookbook-r.com/Graphs/Colors_(ggplot2)/#:~:text=Solution,not%20friendly%20for%20colorblind%20viewers.
+
+
+#Model output to add to the figure as label
+  eqn <- sprintf(
+    "italic(y) == %.3g + %.3g * italic(x) * ',' ~~ italic(Qm) ~ '=' ~ %.2g * ',' ~~ italic(p) ~ '=' ~ %.1g",
+    intercept,
+    slope,
+    Qm,
+    p_value
+  )
+
+  parse(text = eqn)
+  eqn
+# https://r-graphics.org/recipe-scatter-fitlines-text  CHECK THIS SITE IF ALSO WANT TO ADD R²/p BEHIND, NOW ADDED QM INSTEAD
+
+   eqn2 <- sprintf(
+    "italic(N) == %.0f",
+   N
+  )
+
+  parse(text = eqn2)
+  eqn2
+
+
+
+
+
+
+ ######### FIGURE #######
+ pdf(file.path(output_data_dir, "Ext_Fig_3_d_daily.pdf"), width=10, height=10) # CHANGES: added output_data_dir path
+#ACTUAL DATA
+ggplot() +
+  geom_point(data=df, mapping=aes(x=SMD_BM, y=Hedges_SMD), size=(1/sqrt(df$Hedges_SMD_VARIANCE)), shape=21, fill=cbPalette[1]) +
+
+
+#MODEL RESULTS
+   geom_line(color='black', data=predict, aes(x=newmods, y=pred), linewidth=0.6)+ #regression line toevoegen obv predictions rma.mv object  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_ribbon(data=predict, aes(x=newmods, ymin=ci.lb, ymax=ci.ub), linetype=2, alpha=0.1, color=cbPalette[1])+ #ribbon line confidence interval toevoegen
+
+#FORMATTING
+  # ggtitle("Soil C stock +- 95%CI") +
+  # scale_y_continuous(limits = c(-1.4,2.25), breaks=c(-2,-1,0,1,2,3))+
+  # scale_x_continuous(limits = c(40,185))+
+
+
+  # ggtitle("Zone (Mean SMD + 95%-CI)") +
+  ylab("ER Hedges SMD") +
+  xlab("SMD Biomass")+#
+  geom_hline(yintercept=0.8, linetype="dashed", color = cbPalette[7], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.5, linetype="dashed", color = cbPalette[2], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.2, linetype="dashed", color = cbPalette[5], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0, linetype="dashed", color = "black", linewidth=2)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.2, linetype="dashed", color = cbPalette[1], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.5, linetype="dashed", color = cbPalette[3], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.8, linetype="dashed", color = cbPalette[6], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  geom_vline(xintercept=0, linetype="dashed",color = "grey", linewidth=0.4)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  theme_classic()+
+ theme(text = element_text(size = 22), plot.title = element_text(hjust = 0.5), plot.margin=unit(c(1.2,1.2,1.2,1.2),"cm"),axis.text=element_text(size=rel(1.1))) +
+
+  # annotate("text", x=105, y=-1.4, label= "y=0.7-0.0005*x, Qm=4.2, p-val=0.04*, R²=0.17", size=8) #when I did it manual
+annotate("text",  x = SMD_BMmin, y = -1, label = eqn, parse = TRUE, hjust = 0, size=8  )+
+annotate("text",  x = SMD_BMmin, y = 2, label = eqn2, parse = TRUE, hjust = 0, size=8  )
+
+# https://stackoverflow.com/questions/28755576/add-text-to-ggplot
+# hjust and vjust explanation: https://stackoverflow.com/questions/7263849/what-do-hjust-and-vjust-do-when-making-a-plot-using-ggplot
+dev.off()
+
+```
+
+
+
+

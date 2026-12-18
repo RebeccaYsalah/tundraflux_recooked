@@ -1,0 +1,193 @@
+---
+title: "effect size response without outliers (daily values)"  # CHANGES: title marks daily-values experiment + Claude
+output:
+  html_document:
+    df_print: paged
+editor_options: 
+  chunk_output_type: inline
+---
+
+### -------------------------------------------------
+CHANGES: Setting working directory and find data
+```{r colour labels, results="asis", echo=FALSE}
+# CHANGES: colour-coded comparison labels - without outliers = bold blue + Claude
+library(crayon)  # CHANGES: colours for comparison labels + Claude
+options(crayon.enabled = TRUE, crayon.colors = 256)  # CHANGES: keep colours on when knitting (knitr is not a terminal) + Claude
+lab_col <- crayon::combine_styles(crayon::bold, crayon::make_style("royalblue"))  # CHANGES: label colour for this folder + Claude
+if (isTRUE(getOption("knitr.in.progress"))) invisible(fansi::set_knit_hooks(knitr::knit_hooks, which = c("output", "message", "warning")))  # CHANGES: show colours in knitted HTML instead of raw codes, incl. messages/warnings e.g. summarise() + Claude
+```
+
+```{r set paths, include=FALSE}
+# #CHANGES: chunk renamed from 'load data' to 'set paths' (duplicate chunk label stopped knitting)
+# #CHANGES: paths point to this experiment folder instead of config.R / here() of the git repository.
+# #CHANGES: exp_dir is now found with here(); no need to edit paths when the repo is moved.
+library(here)  # CHANGES: portable paths for GitHub
+source(here("config.R"))  # CHANGES: as in tundraflux_recooked (copy config_template.R to config.R)
+exp_dir <- here("daily_values", "without_outliers")  # CHANGES: relative to repo root, replaces hard-coded C:/ path + env variable
+data_dir <- exp_dir                                   # #CHANGES: inputs live in this experiment folder
+output_data_dir <- file.path(exp_dir, "output_data")  # #CHANGES: all outputs of this experiment
+dir.create(output_data_dir, showWarnings = FALSE)
+```
+### ----------------------------------------------------
+
+#load data
+```{r load data, include=FALSE}
+library("ggplot2")
+# library("plyr")  # CHANGES: plyr not available for R 4.6 - only rename() was used, now dplyr::rename()
+library("dplyr")
+library("car") # Not working for Bex
+library("tidyr")
+library("readxl")
+# library("reshape2")  # CHANGES: reshape2 not available for R 4.6 - no reshape2 functions are used
+library("tidyverse")
+library("ggrepel")
+library("tibble")
+library("ggforce")
+library("lubridate")
+library("esc")
+library("effsize")
+library("metafor")
+library("corrplot")
+library("MASS")
+library("meta") # Not Working for Bex
+library("metafor")
+library("installr")
+library("crayon")
+library("stringr")
+library("tibble")
+
+# DS_final<-read.csv(file.path(data_dir, "df_1.csv"))  # #CHANGES: Maes et al. df_1.csv no longer used
+DS_final<-read.csv(file.path(output_data_dir, "df1_final.csv"))  # #CHANGES: TF daily data (Tundra_Flux_daily_v1.rds) prepared by 0_additional_data.R
+# DS_final<-DS_final[,-c(1)]  # #CHANGES: removed - dropped the row-number column of df_1.csv; df1_final.csv has none (col 1 = Exp_ID)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_1a | load data | first rows of DS_final =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+head(DS_final) # CHANGES: added
+```
+
+#effect sizes
+```{r data prep, echo=FALSE}
+dfSummary<-DS_final %>% group_by(Dataset_ID, Treatment) %>% summarize(MEAN=mean(gC_CO2), SDEV=sd(gC_CO2), SS=n())
+
+# Comment by Flavia: In dfSummary, the number of observations (column SS) has big differences ranging from 9 to 1507 (with higher numbers for ALA_1 than for the other data sets. From this data, the SMD gets calculated and later on the weights for the model, where data sets with less variance (the ones with higher sample sizes) get more weight. Should we therefore pick 9 random values for each Dataset_ID and Treatment so that the data is equally represented?
+
+dfSummaryCTL <- dfSummary  %>% dplyr::filter(Treatment=="CTL")
+dfSummaryOTC <- dfSummary  %>% dplyr::filter(Treatment=="OTC")
+dfSummary <- full_join(dfSummaryCTL, dfSummaryOTC, by="Dataset_ID")
+
+dfSummary<-dplyr::rename(dfSummary,any_of(c("MEAN_CTL"="MEAN.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary<-dplyr::rename(dfSummary,any_of(c("MEAN_OTC"="MEAN.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary<-dplyr::rename(dfSummary,any_of(c("SDEV_CTL"="SDEV.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary<-dplyr::rename(dfSummary,any_of(c("SDEV_OTC"="SDEV.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary<-dplyr::rename(dfSummary,any_of(c("SS_CTL"="SS.x")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+dfSummary<-dplyr::rename(dfSummary,any_of(c("SS_OTC"="SS.y")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+```
+
+##Hedges SMD
+```{r Hedges SMD, warning=FALSE, echo=FALSE,message=FALSE}
+
+SMD <-
+  escalc("SMD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummary 
+  )
+
+SMD<-dplyr::rename(SMD,any_of(c("Hedges_SMD"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+SMD<-dplyr::rename(SMD,any_of(c("Hedges_SMD_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+# Comment by Flavia: The SMD values calculated here are matching with the ones stated in supp. table 4 but not completely with Fig. 2 (there is a mismatch between supp. table 4 and Fig. 2).
+
+Mean_SMD<-mean(SMD$Hedges_SMD)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_1a | effect sizes > Hedges SMD | unweighted mean Hedges SMD of OTC on ER (Mean_SMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_SMD
+
+```
+
+##raw mean diff
+```{r raw mean diff, echo=FALSE}
+############# Raw MD ############# 
+MD <-
+  escalc("MD", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummary 
+  )
+
+MD<-dplyr::rename(MD,any_of(c("raw_MD"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+MD<-dplyr::rename(MD,any_of(c("raw_MD_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+Mean_MD<-mean(MD$raw_MD)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_1a | effect sizes > raw mean diff | unweighted mean raw mean difference of OTC on ER (Mean_MD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_MD
+
+
+```
+
+##ratio of means 
+```{r ROM, echo=FALSE}
+############# Log Response Ratio ROM ############# 
+
+ROM <-
+  escalc("ROM", m1i = MEAN_OTC,
+    n1i = SS_OTC,
+    sd1i = SDEV_OTC,
+    m2i = MEAN_CTL,
+    n2i = SS_CTL,
+    sd2i = SDEV_CTL,
+    data = dfSummary 
+  )
+
+ROM<-dplyr::rename(ROM,any_of(c("ROM"="yi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+ROM<-dplyr::rename(ROM,any_of(c("ROM_VARIANCE"="vi")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+Mean_RR<-mean(ROM$ROM)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_1a | effect sizes > ratio of means | unweighted mean log ratio of means of OTC on ER (Mean_RR) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+Mean_RR
+```
+
+```{r summary, echo=FALSE}
+# CHANGES: SMD, MD and ROM share the same input columns, so join on all of them.
+# This avoids .x/.y duplicates entirely, so the renames and positional column drop are no longer needed.
+# (plyr::rename silently allowed duplicate names; dplyr::rename does not.)
+join_cols <- c("Dataset_ID", "Treatment.x", "Treatment.y",
+               "MEAN_CTL", "SDEV_CTL", "SS_CTL", "MEAN_OTC", "SDEV_OTC", "SS_OTC")
+dfSummary<-full_join(SMD, MD, by=join_cols)
+dfSummary<-full_join(dfSummary, ROM, by=join_cols)
+
+SMD$CI_lb<-SMD$Hedges_SMD-1.96*sqrt(SMD$Hedges_SMD_VARIANCE)
+SMD$CI_ub<-SMD$Hedges_SMD+1.96*sqrt(SMD$Hedges_SMD_VARIANCE)
+
+MD$CI_lb<-MD$raw_MD-1.96*sqrt(MD$raw_MD_VARIANCE)
+MD$CI_ub<-MD$raw_MD+1.96*sqrt(MD$raw_MD_VARIANCE)
+
+ROM$CI_lb<-ROM$ROM-1.96*sqrt(ROM$ROM_VARIANCE)
+ROM$CI_ub<-ROM$ROM+1.96*sqrt(ROM$ROM_VARIANCE)
+
+dfSummary$Hedges_SMD_CI_lb<-SMD$Hedges_SMD-1.96*sqrt(SMD$Hedges_SMD_VARIANCE)
+dfSummary$Hedges_SMD_CI_ub<-SMD$Hedges_SMD+1.96*sqrt(SMD$Hedges_SMD_VARIANCE)
+
+dfSummary$raw_MD_CI_lb<-MD$raw_MD-1.96*sqrt(MD$raw_MD_VARIANCE)
+dfSummary$raw_MD_CI_ub<-MD$raw_MD+1.96*sqrt(MD$raw_MD_VARIANCE)
+
+dfSummary$ROM_CI_lb<-ROM$ROM-1.96*sqrt(ROM$ROM_VARIANCE)
+dfSummary$ROM_CI_ub<-ROM$ROM+1.96*sqrt(ROM$ROM_VARIANCE)
+
+dfSummary<-dfSummary %>% relocate(Hedges_SMD_CI_lb, .after = Hedges_SMD_VARIANCE)
+dfSummary<-dfSummary %>% relocate(Hedges_SMD_CI_ub, .after = Hedges_SMD_CI_lb)
+dfSummary<-dfSummary %>% relocate(raw_MD_CI_lb, .after = raw_MD_VARIANCE)
+dfSummary<-dfSummary %>% relocate(raw_MD_CI_ub, .after = raw_MD_CI_lb)
+dfSummary<-dfSummary %>% relocate(ROM_CI_lb, .after = ROM_VARIANCE)
+dfSummary<-dfSummary %>% relocate(ROM_CI_ub, .after = ROM_CI_lb)
+
+write.csv(dfSummary, file.path(output_data_dir, "dfSummary.csv"), row.names = FALSE) # CHANGES: write to output_data_dir
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_1a | effect sizes > ratio of means | first rows of dfSummary =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+head(dfSummary) # CHANGES: added
+```
+

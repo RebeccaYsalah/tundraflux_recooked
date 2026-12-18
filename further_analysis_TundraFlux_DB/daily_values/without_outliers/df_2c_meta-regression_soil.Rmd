@@ -1,0 +1,1972 @@
+---
+title: "meta-regression_soil without outliers (daily values)"  # CHANGES: title marks daily-values experiment + Claude
+output:
+  html_document:
+    df_print: paged
+editor_options: 
+  chunk_output_type: inline
+---
+
+#load data
+```{r colour labels, results="asis", echo=FALSE}
+# CHANGES: colour-coded comparison labels - without outliers = bold blue + Claude
+library(crayon)  # CHANGES: colours for comparison labels + Claude
+options(crayon.enabled = TRUE, crayon.colors = 256)  # CHANGES: keep colours on when knitting (knitr is not a terminal) + Claude
+lab_col <- crayon::combine_styles(crayon::bold, crayon::make_style("royalblue"))  # CHANGES: label colour for this folder + Claude
+if (isTRUE(getOption("knitr.in.progress"))) invisible(fansi::set_knit_hooks(knitr::knit_hooks, which = c("output", "message", "warning")))  # CHANGES: show colours in knitted HTML instead of raw codes, incl. messages/warnings e.g. summarise() + Claude
+```
+
+```{r load data, include=FALSE}
+knitr::opts_chunk$set(error = TRUE)  # CHANGES: keep knitting past errors so all problems show in one run
+library("ggplot2")
+# library("plyr")  # CHANGES: plyr not available for R 4.6 - only rename() was used, now dplyr::rename()
+library("dplyr")
+library("car")
+library("tidyr")
+library("readxl")
+# library("reshape2")  # CHANGES: reshape2 not available for R 4.6 - no reshape2 functions are used
+library("tidyverse")
+library("ggrepel")
+library("tibble")
+library("ggforce")
+library("lubridate")
+library("esc")
+library("effsize")
+library("nlme") 
+library("metafor")
+library("corrplot")
+# #CHANGES: paths point to this experiment folder instead of config.R / here() of the git repository.
+# #CHANGES: exp_dir is now found with here(); no need to edit paths when the repo is moved.
+library(here)  # CHANGES: portable paths for GitHub
+source(here("config.R"))  # CHANGES: as in tundraflux_recooked (copy config_template.R to config.R)
+exp_dir <- here("daily_values", "without_outliers")  # CHANGES: relative to repo root, replaces hard-coded C:/ path + env variable
+data_dir <- exp_dir                                   # #CHANGES: inputs live in this experiment folder
+output_data_dir <- file.path(exp_dir, "output_data")  # #CHANGES: all outputs of this experiment
+dir.create(output_data_dir, showWarnings = FALSE)
+
+# df<-read.csv(file.path(data_dir, "df_2.csv")) # CHANGES: added data_dir path  # #CHANGES: Maes et al. df_2.csv no longer used
+df<-read.csv(file.path(output_data_dir, "df_2.csv")) # #CHANGES: TF-only df_2.csv built at the end of df_1b (replaces Maes et al. df_2.csv)
+df_SOM_Org<-read.csv(file.path(output_data_dir, "SMDSOM_Org.csv")) # CHANGES: added output_data_dir path
+df_SOM_Min<-read.csv(file.path(output_data_dir, "SMDSOM_Min.csv")) # CHANGES: added output_data_dir path  # CHANGES: re-enabled - df_1b now writes SMDSOM_Min.csv from the TF database + Claude
+df_SOC_Org<-read.csv(file.path(output_data_dir, "SMDSOC_Org.csv")) # CHANGES: added output_data_dir path
+df_SOC_Min<-read.csv(file.path(output_data_dir, "SMDSOC_Min.csv")) # CHANGES: added output_data_dir path
+df_SON_Org<-read.csv(file.path(output_data_dir, "SMDSON_Org.csv")) # CHANGES: added output_data_dir path
+df_SON_Min<-read.csv(file.path(output_data_dir, "SMDSON_Min.csv")) # CHANGES: added output_data_dir path
+df_CN_Org<-read.csv(file.path(output_data_dir, "SMDCN_Org.csv")) # CHANGES: added output_data_dir path
+df_CN_Min<-read.csv(file.path(output_data_dir, "SMDCN_Min.csv")) # CHANGES: added output_data_dir path
+df_CN_Org<-read.csv(file.path(output_data_dir, "SMDCN_Org.csv")) # CHANGES: added output_data_dir path
+df_pH_Min<-read.csv(file.path(output_data_dir, "SMDpH_Min.csv")) # CHANGES: added output_data_dir path  # CHANGES: re-enabled - df_1b now writes SMDpH_Min.csv from the TF database + Claude
+df_pH_Org<-read.csv(file.path(output_data_dir, "SMDpH_Org.csv")) # CHANGES: added output_data_dir path
+df_BD_Org<-read.csv(file.path(output_data_dir, "SMDBD_Org.csv")) # CHANGES: added output_data_dir path
+df_BD_Min<-read.csv(file.path(output_data_dir, "SMDBD_Min.csv")) # CHANGES: added output_data_dir path
+df_OL_D_Plot<-read.csv(file.path(output_data_dir, "SMDOL_D_Plot.csv")) # CHANGES: added output_data_dir path
+
+
+#rename + change data type
+df<-dplyr::rename(df,any_of(c("Dataset_ID"="ï..Dataset_ID")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df$Exp_ID<-as.factor(df$Exp_ID)
+df$Site<-as.factor(df$Site)
+df$Location<-as.factor(df$Location)
+df$Country<-as.factor(df$Country)
+
+df_SOM_Org<-dplyr::rename(df_SOM_Org,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_SOM_Org$Dataset_ID<-as.factor(df_SOM_Org$Dataset_ID)
+
+df_SOM_Min<-dplyr::rename(df_SOM_Min,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed  # CHANGES: re-enabled - df_1b now writes SMDSOM_Min.csv from the TF database + Claude
+df_SOM_Min$Dataset_ID<-as.factor(df_SOM_Min$Dataset_ID)  # CHANGES: re-enabled - df_1b now writes SMDSOM_Min.csv from the TF database + Claude
+
+df_SOC_Org<-dplyr::rename(df_SOC_Org,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_SOC_Org$Dataset_ID<-as.factor(df_SOC_Org$Dataset_ID)
+
+df_SOC_Min<-dplyr::rename(df_SOC_Min,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_SOC_Min$Dataset_ID<-as.factor(df_SOC_Min$Dataset_ID)
+
+df_SON_Org<-dplyr::rename(df_SON_Org,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_SON_Org$Dataset_ID<-as.factor(df_SON_Org$Dataset_ID)
+
+df_SON_Min<-dplyr::rename(df_SON_Min,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_SON_Min$Dataset_ID<-as.factor(df_SON_Min$Dataset_ID)
+
+df_CN_Org<-dplyr::rename(df_CN_Org,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_CN_Org$Dataset_ID<-as.factor(df_CN_Org$Dataset_ID)
+
+df_CN_Min<-dplyr::rename(df_CN_Min,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_CN_Min$Dataset_ID<-as.factor(df_CN_Min$Dataset_ID)
+
+df_pH_Org<-dplyr::rename(df_pH_Org,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_pH_Org$Dataset_ID<-as.factor(df_pH_Org$Dataset_ID)
+
+df_pH_Min<-dplyr::rename(df_pH_Min,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed  # CHANGES: re-enabled - df_1b now writes SMDpH_Min.csv from the TF database + Claude
+df_pH_Min$Dataset_ID<-as.factor(df_pH_Min$Dataset_ID)  # CHANGES: re-enabled - df_1b now writes SMDpH_Min.csv from the TF database + Claude
+
+df_BD_Org<-dplyr::rename(df_BD_Org,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_BD_Org$Dataset_ID<-as.factor(df_BD_Org$Dataset_ID)
+
+df_BD_Min<-dplyr::rename(df_BD_Min,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_BD_Min$Dataset_ID<-as.factor(df_BD_Min$Dataset_ID)
+
+df_OL_D_Plot<-dplyr::rename(df_OL_D_Plot,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+df_OL_D_Plot$Dataset_ID<-as.factor(df_OL_D_Plot$Dataset_ID)
+
+```
+
+#data check
+##numbers
+```{r data check, echo=FALSE}
+# df$SMD_SOM_Org[!is.na(df$SMD_SOM_Org)]
+# df$SMD_SOM_Min[!is.na(df$SMD_SOM_Min)]
+# df$SMD_SOC_Org[!is.na(df$SMD_SOC_Org)]
+# df$SMD_SOC_Min[!is.na(df$SMD_SOC_Min)]
+# df$SMD_SOC_Mix[!is.na(df$SMD_SOC_Mix)]
+# df$SMD_SON_Org[!is.na(df$SMD_SON_Org)]
+# df$SMD_SON_Min[!is.na(df$SMD_SON_Min)]
+# df$SMD_SON_Mix[!is.na(df$SMD_SON_Mix)]
+# df$SMD_CN_Org[!is.na(df$SMD_CN_Org)]
+# df$SMD_CN_Min[!is.na(df$SMD_CN_Min)]
+# df$SMD_pH_Org[!is.na(df$SMD_pH_Org)]
+# df$SMD_pH_Min[!is.na(df$SMD_pH_Min)]
+# df$SMD_pH_Mix[!is.na(df$SMD_pH_Mix)]
+# df$SMD_BD_Org[!is.na(df$SMD_BD_Org)] 
+# df$SMD_BD_Min[!is.na(df$SMD_BD_Min)]
+# df$SMD_OL_D_Plot[!is.na(df$SMD_OL_D_Plot)]
+```
+##distribution
+```{r B Distribution: histograms, echo=FALSE}
+tempSOM_Org<-df[!((is.na(df$SMD_SOM_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempSOM_Org$SMD_SOM_Org, xlab="SMD_SOM_Org", ylab="Nr of Datasets", xlim=c(min(tempSOM_Org$SMD_SOM_Org)-2,max(tempSOM_Org$SMD_SOM_Org)+2))
+
+tempSOM_Min<-df[!((is.na(df$SMD_SOM_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempSOM_Min$SMD_SOM_Min, xlab="SMD_SOM_Min", ylab="Nr of Datasets", xlim=c(min(tempSOM_Min$SMD_SOM_Min)-2,max(tempSOM_Min$SMD_SOM_Min)+2))
+
+tempSOC_Org<-df[!((is.na(df$SMD_SOC_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempSOC_Org$SMD_SOC_Org, xlab="SMD_SOC_Org", ylab="Nr of Datasets", xlim=c(min(tempSOC_Org$SMD_SOC_Org)-2,max(tempSOC_Org$SMD_SOC_Org)+2))
+
+tempSOC_Min<-df[!((is.na(df$SMD_SOC_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempSOC_Min$SMD_SOC_Min, xlab="SMD_SOC_Min", ylab="Nr of Datasets", xlim=c(min(tempSOC_Min$SMD_SOC_Min)-2,max(tempSOC_Min$SMD_SOC_Min)+2))
+
+tempSON_Org<-df[!((is.na(df$SMD_SON_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempSON_Org$SMD_SON_Org, xlab="SMD_SON_Org", ylab="Nr of Datasets", xlim=c(min(tempSON_Org$SMD_SON_Org)-2,max(tempSON_Org$SMD_SON_Org)+2))
+
+tempSON_Min<-df[!((is.na(df$SMD_SON_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempSON_Min$SMD_SON_Min, xlab="SMD_SON_Min", ylab="Nr of Datasets", xlim=c(min(tempSON_Min$SMD_SON_Min)-2,max(tempSON_Min$SMD_SON_Min)+2))
+
+
+tempCN_Org<-df[!((is.na(df$SMD_CN_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempCN_Org$SMD_CN_Org, xlab="SMD_CN_Org", ylab="Nr of Datasets", xlim=c(min(tempCN_Org$SMD_CN_Org)-2,max(tempCN_Org$SMD_CN_Org)+2))
+
+tempCN_Min<-df[!((is.na(df$SMD_CN_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempCN_Min$SMD_CN_Min, xlab="SMD_CN_Min", ylab="Nr of Datasets", xlim=c(min(tempCN_Min$SMD_CN_Min)-2,max(tempCN_Min$SMD_CN_Min)+2))
+
+temppH_Org<-df[!((is.na(df$SMD_pH_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(temppH_Org$SMD_pH_Org, xlab="SMD_pH_Org", ylab="Nr of Datasets", xlim=c(min(temppH_Org$SMD_pH_Org)-2,max(temppH_Org$SMD_pH_Org)+2))
+
+temppH_Min<-df[!((is.na(df$SMD_pH_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(temppH_Min$SMD_pH_Min, xlab="SMD_pH_Min", ylab="Nr of Datasets", xlim=c(min(temppH_Min$SMD_pH_Min)-2,max(temppH_Min$SMD_pH_Min)+2))
+
+tempBD_Org<-df[!((is.na(df$SMD_BD_Org)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempBD_Org$SMD_BD_Org, xlab="SMD_BD_Org", ylab="Nr of Datasets", xlim=c(min(tempBD_Org$SMD_BD_Org)-2,max(tempBD_Org$SMD_BD_Org)+2))
+
+tempBD_Min<-df[!((is.na(df$SMD_BD_Min)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempBD_Min$SMD_BD_Min, xlab="SMD_BD_Min", ylab="Nr of Datasets", xlim=c(min(tempBD_Min$SMD_BD_Min)-2,max(tempBD_Min$SMD_BD_Min)+2))
+
+tempOL_D_Plot<-df[!((is.na(df$SMD_OL_D_Plot)) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+hist(tempOL_D_Plot$SMD_OL_D_Plot, xlab="SMD_OL_D_Plot", ylab="Nr of Datasets", xlim=c(min(tempOL_D_Plot$SMD_OL_D_Plot)-2,max(tempOL_D_Plot$SMD_OL_D_Plot)+2))
+
+
+```
+
+##correlation
+
+```{r B Collinearity, echo=FALSE}
+# 
+# dfcor<-df[ , which(names(df) %in% c("SMD_SOM_Org", "SMD_SOM_Min", "SMD_SOC_Org", "SMD_SOC_Org", "SMD_SOC_Mix", "SMD_SON_Min", "SMD_SON_Org","SMD_SON_Mix", "SMD_CN_Min", "SMD_CN_Org","SMD_pH_Min","SMD_pH_Org","SMD_pH_Mix", "SMD_BD_Org", "SMD_BD_Min", "SMD_OL_D_Plot"))]
+# cor<- cor(dfcor, use="pairwise.complete.obs")
+# cor
+# 
+# dfcor2<-df[ , which(names(df) %in% c("Hedges_SMD","SMD_SOM_Org", "SMD_SOM_Min", "SMD_SOC_Org", "SMD_SOC_Org", "SMD_SOC_Mix", "SMD_SON_Min", "SMD_SON_Org","SMD_SON_Mix", "SMD_CN_Min", "SMD_CN_Org","SMD_pH_Min","SMD_pH_Org","SMD_pH_Mix", "SMD_BD_Org", "SMD_BD_Min", "SMD_OL_D_Plot"))] 
+# cor2 <- cor(dfcor2, use="pairwise.complete.obs")
+# cor2
+# 
+# par(mfrow=c(1,2))
+# corrplot.mixed(cor, main="Continuous drivers") 
+# corrplot.mixed(cor2, tl.cex=0.7, main="Continuous drivers and response")
+```
+
+
+##effect of OTC
+#### Hedges SMD
+##### SOM_Org
+```{r SOM_Org, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_SOM_Org <- df_SOM_Org %>% inner_join(dfsub, by="Dataset_ID")
+df_SOM_Org<- df_SOM_Org %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDSOM_Org, Hedges_SMDSOM_Org_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SOM_Org,control=list(optimizer="optim"))
+#Extra optimizer argument added to fix convergence error)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > SOM_Org | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+
+```
+
+# Comment by Flavia: Remember that they used the same values for different years for the drivers (see script 1b)? Now, for the model, they only use the values once but it might be that the year the is selected by distinct is not the year the the values were observed, therefore the model might be built on a "wrong" year.
+
+##### SOM_Min
+```{r SOM_Min, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]  # CHANGES: re-enabled - df_1b now writes SMDSOM_Min.csv from the TF database + Claude
+df_SOM_Min <- df_SOM_Min %>% inner_join(dfsub, by="Dataset_ID")  # CHANGES: re-enabled - df_1b now writes SMDSOM_Min.csv from the TF database + Claude
+df_SOM_Min<- df_SOM_Min %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)  # CHANGES: re-enabled - df_1b now writes SMDSOM_Min.csv from the TF database + Claude
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+# CHANGES (12 Dec 2026): ORIGINAL fit kept below, commented out - SOM_Min 'effect of OTC' Hedges model: optim did not converge (without_outliers; Windows + Linux). Refitted with optimizer="uobyqa" (next line); estimates checked against other optimisers, see CHANGES.md section 10 + Claude
+# model1 <- rma.mv(Hedges_SMDSOM_Min, Hedges_SMDSOM_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SOM_Min,control=list(optimizer="optim"))  # CHANGES: re-enabled - df_1b now writes SMDSOM_Min.csv from the TF database + Claude
+model1 <- rma.mv(Hedges_SMDSOM_Min, Hedges_SMDSOM_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SOM_Min,control=list(optimizer="uobyqa"))  # CHANGES (12 Dec 2026): optimizer="uobyqa" - original did not converge, see comment above + Claude
+#Extra optimizer argument added to fix convergence error)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > SOM_Min | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)  # CHANGES: re-enabled - df_1b now writes SMDSOM_Min.csv from the TF database + Claude
+```
+
+
+
+##### SOC_Org
+```{r SOC_Org, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_SOC_Org <- df_SOC_Org %>% inner_join(dfsub, by="Dataset_ID")
+df_SOC_Org<- df_SOC_Org %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDSOC_Org, Hedges_SMDSOC_Org_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SOC_Org,control=list(optimizer="optim"))
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > SOC_Org | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+```
+
+
+
+##### SOC_Min
+```{r SOC_Min, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_SOC_Min <- df_SOC_Min %>% inner_join(dfsub, by="Dataset_ID")
+df_SOC_Min<- df_SOC_Min %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDSOC_Min, Hedges_SMDSOC_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SOC_Min,control=list(optimizer="optim"))
+#Extra optimizer argument added to fix convergence error)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > SOC_Min | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+```
+
+
+##### SON_Org
+```{r SON_Org, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_SON_Org <- df_SON_Org %>% inner_join(dfsub, by="Dataset_ID")
+df_SON_Org<- df_SON_Org %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDSON_Org, Hedges_SMDSON_Org_VARIANCE, random=list(~ 1 | Exp_ID / Observation_ID, ~ Year | Exp_ID), struct="CAR", data=df_SON_Org, control=list(optimizer="optim")) # CHANGES: added to fix convergence error same as others.
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > SON_Org | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+```
+
+
+
+##### SON_Min
+```{r SON_Min, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_SON_Min <- df_SON_Min %>% inner_join(dfsub, by="Dataset_ID")
+df_SON_Min<- df_SON_Min %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDSON_Min, Hedges_SMDSON_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SON_Min,control=list(optimizer="optim"))
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > SON_Min | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+```
+
+
+
+##### CN_Org
+```{r CN_Org, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_CN_Org <- df_CN_Org %>% inner_join(dfsub, by="Dataset_ID")
+df_CN_Org<- df_CN_Org %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDCN_Org, Hedges_SMDCN_Org_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_CN_Org)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > CN_Org | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+```
+
+
+
+
+##### CN_Min
+```{r CN_Min, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_CN_Min <- df_CN_Min %>% inner_join(dfsub, by="Dataset_ID")
+df_CN_Min<- df_CN_Min %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDCN_Min, Hedges_SMDCN_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_CN_Min)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > CN_Min | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+```
+
+
+
+
+
+##### pH_Org
+```{r pH_Org, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_pH_Org <- df_pH_Org %>% inner_join(dfsub, by="Dataset_ID")
+df_pH_Org<- df_pH_Org %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDpH_Org, Hedges_SMDpH_Org_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_pH_Org)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > pH_Org | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+```
+
+
+
+##### pH_Min
+```{r pH_Min, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]  # CHANGES: re-enabled - df_1b now writes SMDpH_Min.csv from the TF database + Claude
+df_pH_Min <- df_pH_Min %>% inner_join(dfsub, by="Dataset_ID")  # CHANGES: re-enabled - df_1b now writes SMDpH_Min.csv from the TF database + Claude
+df_pH_Min<- df_pH_Min %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)  # CHANGES: re-enabled - df_1b now writes SMDpH_Min.csv from the TF database + Claude
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDpH_Min, Hedges_SMDpH_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_pH_Min  # CHANGES: re-enabled - df_1b now writes SMDpH_Min.csv from the TF database + Claude
+,control=list(optimizer="optim"))  # CHANGES: re-enabled - df_1b now writes SMDpH_Min.csv from the TF database + Claude
+#Extra optimizer argument added to fix convergence error)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > pH_Min | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)  # CHANGES: re-enabled - df_1b now writes SMDpH_Min.csv from the TF database + Claude
+```
+
+
+
+##### BD_Org
+```{r BD_Org, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_BD_Org <- df_BD_Org %>% inner_join(dfsub, by="Dataset_ID")
+df_BD_Org<- df_BD_Org %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDBD_Org, Hedges_SMDBD_Org_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_BD_Org
+,control=list(optimizer="optim"))
+#Extra optimizer argument added to fix convergence error)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > BD_Org | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+```
+
+
+##### BD_Min
+```{r BD_Min, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_BD_Min <- df_BD_Min %>% inner_join(dfsub, by="Dataset_ID")
+df_BD_Min<- df_BD_Min %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDBD_Min, Hedges_SMDBD_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_BD_Min)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > BD_Min | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+```
+
+
+
+
+
+##### OL_D_Plot
+```{r OL_D_Plot, echo=FALSE}
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_OL_D_Plot <- df_OL_D_Plot %>% inner_join(dfsub, by="Dataset_ID")
+df_OL_D_Plot<- df_OL_D_Plot %>% distinct(MEAN_CTL, SDEV_CTL, SS_CTL, MEAN_OTC, SDEV_OTC, SS_OTC, SS_OTC, .keep_all = TRUE)
+suppressWarnings(rm(model1))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1 <- rma.mv(Hedges_SMDOL_D_Plot, Hedges_SMDOL_D_Plot_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_OL_D_Plot,control=list(optimizer="optim"))
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > Hedges SMD > OL_D_Plot | summary(model1) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1)
+```
+
+
+
+#### RMD
+<!-- ! They are always called same model name - adjust if needed -->
+
+# Comment by Flavia: From here on, they don't use the distinct command anymore, so we're facing the problem of the years having the same values for each of the drivers. Therefore, the models are not really usable.
+
+##### SOM_Org
+```{r SOM Org, echo=FALSE}
+# Site level values that people gave should be removed from this analysis, otherwise you get bias -- for hedges smd he removes that himself as you cannot calculate a SMD (due to pooled stdev) then but RMD you can. --> need to provide extra line here before these RMD models for soil (RMD = 0: remove). 
+
+# First run full script df_1b to get the csv files
+df_SOM_Org_RMD<-read.csv(file.path(output_data_dir, "RMDSOM_Org.csv")) # CHANGES: added output_data_dir path
+df_SOM_Org_RMD<-dplyr::rename(df_SOM_Org_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_SOM_Org_RMD <- df_SOM_Org_RMD %>% inner_join(dfsub, by="Dataset_ID")
+#remove the site level values (they were kept in so we could use them for the CTL models, and for hedges SMD they are not used anyhow.)
+# df_SOM_Org_RMD <- df_SOM_Org_RMD[!((df_SOM_Org_RMD$RMDSOM_Org==0) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDSOM_Org, RMDSOM_Org_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SOM_Org_RMD, control=list(optimizer="optim")) # CHANGES: added to fix convergence error same as others
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > SOM_Org | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)
+
+```
+
+
+##### SOM_Min
+```{r SOM Org 2, echo=FALSE}
+#CHANGE: chunk renamed from 'SOM Org' to 'SOM Org 2' (duplicate label)
+# First run full script df_1b to get the csv files
+df_SOM_Min_RMD<-read.csv(file.path(output_data_dir, "RMDSOM_Min.csv")) # CHANGES: added output_data_dir path  # CHANGES: re-enabled - df_1b now writes RMDSOM_Min.csv from the TF database + Claude
+df_SOM_Min_RMD<-dplyr::rename(df_SOM_Min_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed  # CHANGES: re-enabled - df_1b now writes RMDSOM_Min.csv from the TF database + Claude
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]  # CHANGES: re-enabled - df_1b now writes RMDSOM_Min.csv from the TF database + Claude
+df_SOM_Min_RMD <- df_SOM_Min_RMD %>% inner_join(dfsub, by="Dataset_ID")  # CHANGES: re-enabled - df_1b now writes RMDSOM_Min.csv from the TF database + Claude
+df_SOM_Min_RMD <- df_SOM_Min_RMD[!((df_SOM_Min_RMD$RMDSOM_Min==0) %in% TRUE),]  # CHANGES: re-enabled (was commented in original Maes script) - drop zero RMDs, as for all other variables + Claude  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDSOM_Min, RMDSOM_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SOM_Min_RMD)  # CHANGES: re-enabled - df_1b now writes RMDSOM_Min.csv from the TF database + Claude
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > SOM_Min | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)  # CHANGES: re-enabled - df_1b now writes RMDSOM_Min.csv from the TF database + Claude
+
+```
+
+
+
+
+
+##### SOC_Org
+```{r SOC Org, echo=FALSE}
+# First run full script df_1b to get the csv files
+df_SOC_Org_RMD<-read.csv(file.path(output_data_dir, "RMDSOC_Org.csv")) # CHANGES: added output_data_dir path
+df_SOC_Org_RMD<-dplyr::rename(df_SOC_Org_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_SOC_Org_RMD <- df_SOC_Org_RMD %>% inner_join(dfsub, by="Dataset_ID")
+df_SOC_Org_RMD <- df_SOC_Org_RMD[!((df_SOC_Org_RMD$RMDSOC_Org==0) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDSOC_Org, RMDSOC_Org_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SOC_Org_RMD)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > SOC_Org | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)
+
+```
+
+
+##### SOC_Min
+```{r SOC Org 2, echo=FALSE}
+#CHANGE: chunk renamed from 'SOC Org' to 'SOC Org 2' (duplicate label)
+# First run full script df_1b to get the csv files
+df_SOC_Min_RMD<-read.csv(file.path(output_data_dir, "RMDSOC_Min.csv")) # CHANGES: added output_data_dir path
+df_SOC_Min_RMD<-dplyr::rename(df_SOC_Min_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_SOC_Min_RMD <- df_SOC_Min_RMD %>% inner_join(dfsub, by="Dataset_ID")
+# df_SOC_Min_RMD <- df_SOC_Min_RMD[!((df_SOC_Min_RMD$RMDSOC_Min==0) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDSOC_Min, RMDSOC_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SOC_Min_RMD)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > SOC_Min | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)
+
+```
+
+
+
+
+##### SON_Org
+```{r SON Org, echo=FALSE}
+# First run full script df_1b to get the csv files
+df_SON_Org_RMD<-read.csv(file.path(output_data_dir, "RMDSON_Org.csv")) # CHANGES: added output_data_dir path
+df_SON_Org_RMD<-dplyr::rename(df_SON_Org_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_SON_Org_RMD <- df_SON_Org_RMD %>% inner_join(dfsub, by="Dataset_ID")
+
+#original random structure (but didn't work when removing that one with 0 RMD)
+suppressWarnings(rm(model1_RMDa))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMDa <- rma.mv(RMDSON_Org, RMDSON_Org_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SON_Org_RMD)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > SON_Org | model model1_RMDa =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+model1_RMDa
+
+
+#simplified random structure (only worked when removing that one with 0 RMD) --- weird output, decided to report the one before
+df_SON_Org_RMD <- df_SON_Org_RMD[!((df_SON_Org_RMD$RMDSON_Org==0) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+# model1_RMDb <- rma.mv(RMDSON_Org, RMDSON_Org_VARIANCE, random=~ 1 |  Exp_ID / Observation_ID , data=df_SON_Org_RMD)  # CHANGES: commented out - only 1 obs left in open-access subset after removing RMD==0 (k<=1); authors report model1_RMDa anyway
+# model1_RMDb
+```
+
+
+##### SON_Min
+```{r SON Org 2, echo=FALSE}
+#CHANGE: chunk renamed from 'SON Org' to 'SON Org 2' (duplicate label)
+# First run full script df_1b to get the csv files
+df_SON_Min_RMD<-read.csv(file.path(output_data_dir, "RMDSON_Min.csv")) # CHANGES: added output_data_dir path
+df_SON_Min_RMD<-dplyr::rename(df_SON_Min_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_SON_Min_RMD <- df_SON_Min_RMD %>% inner_join(dfsub, by="Dataset_ID")
+# df_SON_Min_RMD <- df_SON_Min_RMD[!((df_SON_Min_RMD$RMDSON_Min==0) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+# CHANGE ------------------------------------------
+
+# model1_RMD <- rma.mv(RMDSON_Min, RMDSON_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SON_Min_RMD, verbose=TRUE)
+
+# set verbose=FALSE because why do we need it 
+
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDSON_Min, RMDSON_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_SON_Min_RMD)
+
+# CHANGE -------------------------------------------
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > SON_Min | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)
+
+```
+
+
+
+
+##### CN_Org
+```{r CN Org, echo=FALSE}
+# First run full script df_1b to get the csv files
+df_CN_Org_RMD<-read.csv(file.path(output_data_dir, "RMDCN_Org.csv")) # CHANGES: added output_data_dir path
+df_CN_Org_RMD<-dplyr::rename(df_CN_Org_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_CN_Org_RMD <- df_CN_Org_RMD %>% inner_join(dfsub, by="Dataset_ID")
+# df_CN_Org_RMD <- df_CN_Org_RMD[!((df_CN_Org_RMD$RMDCN_Org==0) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDCN_Org, RMDCN_Org_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_CN_Org_RMD)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > CN_Org | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)
+
+```
+
+
+##### CN_Min
+```{r CN Org 2, echo=FALSE}
+#CHANGE: chunk renamed from 'CN Org' to 'CN Org 2' (duplicate label)
+# First run full script df_1b to get the csv files
+df_CN_Min_RMD<-read.csv(file.path(output_data_dir, "RMDCN_Min.csv")) # CHANGES: added output_data_dir path
+df_CN_Min_RMD<-dplyr::rename(df_CN_Min_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_CN_Min_RMD <- df_CN_Min_RMD %>% inner_join(dfsub, by="Dataset_ID")
+# df_CN_Min_RMD <- df_CN_Min_RMD[!((df_CN_Min_RMD$RMDCN_Min==0) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDCN_Min, RMDCN_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_CN_Min_RMD)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > CN_Min | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)
+
+```
+
+
+
+
+##### pH_Org
+```{r pH Org, echo=FALSE}
+# First run full script df_1b to get the csv files
+df_pH_Org_RMD<-read.csv(file.path(output_data_dir, "RMDpH_Org.csv")) # CHANGES: added output_data_dir path
+df_pH_Org_RMD<-dplyr::rename(df_pH_Org_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_pH_Org_RMD <- df_pH_Org_RMD %>% inner_join(dfsub, by="Dataset_ID")
+df_pH_Org_RMD <- df_pH_Org_RMD[!((df_pH_Org_RMD$RMDpH_Org==0) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDpH_Org, RMDpH_Org_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_pH_Org_RMD)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > pH_Org | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)
+
+```
+
+
+##### pH_Min
+```{r pH Org 2, echo=FALSE}
+#CHANGE: chunk renamed from 'pH Org' to 'pH Org 2' (duplicate label)
+# First run full script df_1b to get the csv files
+df_pH_Min_RMD<-read.csv(file.path(output_data_dir, "RMDpH_Min.csv")) # CHANGES: added output_data_dir path  # CHANGES: re-enabled - df_1b now writes RMDpH_Min.csv from the TF database + Claude
+df_pH_Min_RMD<-dplyr::rename(df_pH_Min_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed  # CHANGES: re-enabled - df_1b now writes RMDpH_Min.csv from the TF database + Claude
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]  # CHANGES: re-enabled - df_1b now writes RMDpH_Min.csv from the TF database + Claude
+df_pH_Min_RMD <- df_pH_Min_RMD %>% inner_join(dfsub, by="Dataset_ID")  # CHANGES: re-enabled - df_1b now writes RMDpH_Min.csv from the TF database + Claude
+df_pH_Min_RMD <- df_pH_Min_RMD[!((df_pH_Min_RMD$RMDpH_Min==0) %in% TRUE),]  # CHANGES: re-enabled - df_1b now writes RMDpH_Min.csv from the TF database + Claude  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDpH_Min, RMDpH_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_pH_Min_RMD)  # CHANGES: re-enabled - df_1b now writes RMDpH_Min.csv from the TF database + Claude
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > pH_Min | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)  # CHANGES: re-enabled - df_1b now writes RMDpH_Min.csv from the TF database + Claude
+
+```
+
+
+
+
+##### BD_Org
+```{r BD Org, echo=FALSE}
+# First run full script df_1b to get the csv files
+df_BD_Org_RMD<-read.csv(file.path(output_data_dir, "RMDBD_Org.csv")) # CHANGES: added output_data_dir path
+df_BD_Org_RMD<-dplyr::rename(df_BD_Org_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_BD_Org_RMD <- df_BD_Org_RMD %>% inner_join(dfsub, by="Dataset_ID")
+df_BD_Org_RMD <- df_BD_Org_RMD[!((df_BD_Org_RMD$RMDBD_Org==0) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDBD_Org, RMDBD_Org_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_BD_Org_RMD)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > BD_Org | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)
+
+```
+
+
+##### BD_Min
+```{r BD Org 2, echo=FALSE}
+#CHANGE: chunk renamed from 'BD Org' to 'BD Org 2' (duplicate label)
+# First run full script df_1b to get the csv files
+df_BD_Min_RMD<-read.csv(file.path(output_data_dir, "RMDBD_Min.csv")) # CHANGES: added output_data_dir path
+df_BD_Min_RMD<-dplyr::rename(df_BD_Min_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_BD_Min_RMD <- df_BD_Min_RMD %>% inner_join(dfsub, by="Dataset_ID")
+df_BD_Min_RMD <- df_BD_Min_RMD[!((df_BD_Min_RMD$RMDBD_Min==0) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDBD_Min, RMDBD_Min_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_BD_Min_RMD)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > BD_Min | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)
+
+```
+
+##### OL_D_Plot
+```{r BD Org 3, echo=FALSE}
+#CHANGE: chunk renamed from 'BD Org' to 'BD Org 3' (duplicate label)
+# First run full script df_1b to get the csv files
+df_OL_D_Plot_RMD<-read.csv(file.path(output_data_dir, "RMDOL_D_Plot.csv")) # CHANGES: added output_data_dir path
+df_OL_D_Plot_RMD<-dplyr::rename(df_OL_D_Plot_RMD,any_of(c("Observation_ID"="X")))  # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+
+#link the expid and year
+dfsub<-df[ , which(names(df) %in% c("Dataset_ID", "Exp_ID", "Year"))]
+df_OL_D_Plot_RMD <- df_OL_D_Plot_RMD %>% inner_join(dfsub, by="Dataset_ID")
+df_OL_D_Plot_RMD <- df_OL_D_Plot_RMD[!((df_OL_D_Plot_RMD$RMDOL_D_Plot==0) %in% TRUE),]  # CHANGES (12 Dec 2026): x[-which(cond),] -> x[!((cond) %in% TRUE),] - original returned ZERO rows when no row matched; identical result whenever >=1 row matches + Claude
+
+if (exists("model1_RMD")) rm(model1_RMD)  # CHANGES: clear previous model so a failed fit cannot silently show the BD_Min results
+suppressWarnings(rm(model1_RMD))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model1_RMD <- rma.mv(RMDOL_D_Plot, RMDOL_D_Plot_VARIANCE, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", data=df_OL_D_Plot_RMD,control=list(optimizer="bobyqa")) # CHANGES: optim and nlminb both failed to converge on open-access subset; bobyqa tried instead
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | effect of OTC > RMD > OL_D_Plot | summary(model1_RMD) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(model1_RMD)
+
+```
+
+# Comment by Flavia: All of the modelling above doesn't really make sense for us because of the subset of the data that we use. All of the p-values show non-significant models and the sample sizes are usually very small. However, we face the problem that the model is fitted with the same values for different years (see script 1b).
+
+
+#metaregression
+##model output
+```{r single models, echo=FALSE}
+
+suppressWarnings(rm(RMASOM_Org))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMASOM_Org<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_SOM_Org)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMASOM_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMASOM_Org)
+
+suppressWarnings(rm(RMASOM_Min))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMASOM_Min<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_SOM_Min,control=list(iter.max=500, rel.tol=1e-8))
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMASOM_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMASOM_Min)
+
+suppressWarnings(rm(RMASOC_Org))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMASOC_Org<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_SOC_Org)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMASOC_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMASOC_Org)
+
+suppressWarnings(rm(RMASOC_Min))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMASOC_Min<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_SOC_Min,control=list(optimizer="optim"))
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMASOC_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMASOC_Min)
+
+suppressWarnings(rm(RMASON_Org))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMASON_Org<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_SON_Org)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMASON_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMASON_Org)
+
+# CHANGE ----------------
+
+# RMASON_Min<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_SON_Min)
+
+# Optimizer did not converge, therefore the optimizer is changed to optim
+
+suppressWarnings(rm(RMASON_Min))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMASON_Min<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_SON_Min, control=list(optimizer="optim"))
+
+# CHANGE ----------------
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMASON_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMASON_Min)
+
+suppressWarnings(rm(RMACN_Org))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMACN_Org<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_CN_Org)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMACN_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMACN_Org)
+
+suppressWarnings(rm(RMACN_Min))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMACN_Min<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_CN_Min, control=list(iter.max=500, rel.tol=1e-8) )
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMACN_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMACN_Min)
+
+suppressWarnings(rm(RMApH_Org))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMApH_Org<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_pH_Org)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMApH_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMApH_Org)
+
+suppressWarnings(rm(RMApH_Min))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMApH_Min<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_pH_Min)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMApH_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMApH_Min)
+
+suppressWarnings(rm(RMABD_Org))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMABD_Org<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_BD_Org)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMABD_Org) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMABD_Org)
+
+suppressWarnings(rm(RMABD_Min))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMABD_Min<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_BD_Min)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMABD_Min) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMABD_Min)
+
+suppressWarnings(rm(RMAOL_D_Plot))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAOL_D_Plot<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=df, random=list(~ 1 |  Exp_ID / Observation_ID , ~ Year |  Exp_ID ), struct="CAR", mods=~SMD_OL_D_Plot)
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > model output | summary(RMAOL_D_Plot) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+summary(RMAOL_D_Plot)
+```
+
+# Comment by Flavia: It might be interesting to see whether the moderators above really play a role in the results.
+# Another comment by Flavia: The only two models with significant outcomes are SMD_pH_Min and SMD_SON_Min.
+
+##pseudoR² 
+```{r function R², echo=FALSE}
+r2_rma.mv<-function(model, null.model) { 
+
+r2.sigma <- (sum(null.model$sigma2) - sum(model$sigma2)) / sum(null.model$sigma2)
+r2.loglik <- 1 - (logLik(model) / logLik(null.model))
+return(cbind(r2.sigma,r2.loglik))
+
+}
+```
+
+# Comment by Flavia: I don't understand where this formula comes from, maybe someone else can help out.
+
+```{r Pseudo R² posthoc, echo=FALSE}
+
+#SOM_Org
+subset<-df %>% filter(!is.na(SMD_SOM_Org))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML", control=list(iter.max=500, rel.tol=1e-8)) 
+suppressWarnings(rm(RMASOM_Org_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMASOM_Org_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_SOM_Org, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMASOM_Org_ml
+r2_SOM_Org<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator SOM_Org (r2_SOM_Org; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_SOM_Org #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. The sigma2 shows very high values but those derive from the variance components coming close to 0 in the moderator model. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance (try e.g. "summary(RMASOM_Org_ml2)". Together with the formula of the pseudo r2, I'm really not sure what the point of this analysis is.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMASOM_Org_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMASOM_Org_ml)
+
+# CHANGE -------------------------------------
+
+#SOM_Min
+subset<-df %>% filter(!is.na(SMD_SOM_Min))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMASOM_Min_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMASOM_Min_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_SOM_Min, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMASOM_Min_ml
+r2_SOM_Min<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator SOM_Min (r2_SOM_Min; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_SOM_Min #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMASOM_Min_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMASOM_Min_ml)
+
+# CHANGE -------------------------------------
+
+
+
+#SOC_Org
+subset<-df %>% filter(!is.na(SMD_SOC_Org))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMASOC_Org_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMASOC_Org_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_SOC_Org, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMASOC_Org_ml
+r2_SOC_Org<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator SOC_Org (r2_SOC_Org; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_SOC_Org #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMASOC_Org_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMASOC_Org_ml)
+
+# CHANGE -------------------------------------
+
+
+
+#SOC_Min
+subset<-df %>% filter(!is.na(SMD_SOC_Min))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMASOC_Min_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMASOC_Min_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_SOC_Min, method="ML",control=list(optimizer="optim"))
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMASOC_Min_ml
+r2_SOC_Min<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator SOC_Min (r2_SOC_Min; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_SOC_Min #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMASOC_Min_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMASOC_Min_ml)
+
+# CHANGE -------------------------------------
+
+
+
+#SON_Org
+subset<-df %>% filter(!is.na(SMD_SON_Org))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMASON_Org_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMASON_Org_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_SON_Org, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMASON_Org_ml
+r2_SON_Org<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator SON_Org (r2_SON_Org; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_SON_Org #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMASON_Org_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMASON_Org_ml)
+
+# CHANGE -------------------------------------
+
+#SON_Min
+subset<-df %>% filter(!is.na(SMD_SON_Min))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMASON_Min_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+# CHANGES (12 Dec 2026): ORIGINAL fit kept below, commented out - pseudo-R2 model SON_Min: nlminb did not converge (without_outliers; Windows). Refitted with optimizer="uobyqa" (next line); estimates checked against other optimisers, see CHANGES.md section 10 + Claude
+# RMASON_Min_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_SON_Min, method="ML")
+RMASON_Min_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_SON_Min, method="ML", control=list(optimizer="uobyqa"))  # CHANGES (12 Dec 2026): optimizer="uobyqa" - original did not converge, see comment above + Claude
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMASON_Min_ml
+r2_SON_Min<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator SON_Min (r2_SON_Min; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_SON_Min #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMASON_Min_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMASON_Min_ml)
+
+# CHANGE -------------------------------------
+
+
+#CN_Org
+subset<-df %>% filter(!is.na(SMD_CN_Org))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMACN_Org_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+# CHANGES (12 Dec 2026): ORIGINAL fit kept below, commented out - pseudo-R2 model CN_Org: nlminb did not converge (without_outliers_maes_method; Windows). Refitted with optimizer="uobyqa" (next line); estimates checked against other optimisers, see CHANGES.md section 10 + Claude
+# RMACN_Org_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_CN_Org, method="ML")
+RMACN_Org_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_CN_Org, method="ML", control=list(optimizer="uobyqa"))  # CHANGES (12 Dec 2026): optimizer="uobyqa" - original did not converge, see comment above + Claude
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMACN_Org_ml
+r2_CN_Org<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator CN_Org (r2_CN_Org; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_CN_Org #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMACN_Org_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMACN_Org_ml)
+
+# CHANGE -------------------------------------
+
+
+
+#CN_Min
+subset<-df %>% filter(!is.na(SMD_CN_Min))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML", control=list(iter.max=500, rel.tol=1e-8)) 
+suppressWarnings(rm(RMACN_Min_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMACN_Min_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_CN_Min, method="ML",control=list(iter.max=500, rel.tol=1e-8))
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMACN_Min_ml
+r2_CN_Min<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator CN_Min (r2_CN_Min; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_CN_Min #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMACN_Min_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMACN_Min_ml)
+
+# CHANGE -------------------------------------
+
+
+#pH_Org
+subset<-df %>% filter(!is.na(SMD_pH_Org))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML",control=list(iter.max=500, rel.tol=1e-8)) 
+suppressWarnings(rm(RMApH_Org_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMApH_Org_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_pH_Org, method="ML",control=list(iter.max=500, rel.tol=1e-8))
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMApH_Org_ml
+r2_pH_Org<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator pH_Org (r2_pH_Org; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_pH_Org #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMApH_Org_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMApH_Org_ml)
+
+# CHANGE -------------------------------------
+
+
+#pH_Min
+subset<-df %>% filter(!is.na(SMD_pH_Min))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMApH_Min_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMApH_Min_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_pH_Min, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMApH_Min_ml
+r2_pH_Min<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator pH_Min (r2_pH_Min; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_pH_Min #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMApH_Min_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMApH_Min_ml)
+
+# CHANGE -------------------------------------
+
+
+#BD_Org
+subset<-df %>% filter(!is.na(SMD_BD_Org))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMABD_Org_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMABD_Org_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_BD_Org, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMABD_Org_ml
+r2_BD_Org<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator BD_Org (r2_BD_Org; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_BD_Org #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMABD_Org_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMABD_Org_ml)
+
+# CHANGE -------------------------------------
+
+
+#BD_Min
+subset<-df %>% filter(!is.na(SMD_BD_Min))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMABD_Min_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMABD_Min_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_BD_Min, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMABD_Min_ml
+r2_BD_Min<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator BD_Min (r2_BD_Min; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_BD_Min #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMABD_Min_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMABD_Min_ml)
+
+# CHANGE -------------------------------------
+
+
+#OL_D_Plot
+subset<-df %>% filter(!is.na(SMD_OL_D_Plot))
+Observation_ID_subset<-1:nrow(subset)
+suppressWarnings(rm(RMAnull))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAnull<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ 1, method="ML") 
+suppressWarnings(rm(RMAOL_D_Plot_ml))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+RMAOL_D_Plot_ml<-rma.mv(Hedges_SMD, Hedges_SMD_VARIANCE, data=subset, random=list(~ 1 |  Exp_ID / Observation_ID_subset , ~ Year |  Exp_ID ), struct="CAR", mods=~ SMD_OL_D_Plot, method="ML")
+
+suppressWarnings(rm(null.model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+null.model<-RMAnull
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-RMAOL_D_Plot_ml
+r2_OL_D_Plot<-r2_rma.mv(model, null.model) 
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | pseudo-R2 of moderator OL_D_Plot (r2_OL_D_Plot; r2.loglik used in manuscript) =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+r2_OL_D_Plot #r2.loglik = used in manuscript
+
+# CHANGE -------------------------------------
+
+# Adding anova to see whether the model with moderator is really better than the one without. Furthermore, we not only have sigma2 in the model but also tau2 and rho for the temporal autocorrelation and tau2 also explains variance.
+
+cat(lab_col("\n===== [WITHOUT OUTLIERS | DAILY] df_2c | metaregression > pseudoR² | likelihood-ratio test anova(RMAnull, RMAOL_D_Plot_ml): does the moderator improve on the null model? =====\n"))  # CHANGES: label added to aid with/without outlier comparison; coloured by folder + Claude
+anova(RMAnull, RMAOL_D_Plot_ml)
+
+# CHANGE -------------------------------------
+
+
+
+
+
+```
+
+# Comment by Flavia: Non of the models seem to be significantly better with a moderator regarding the anovas.
+
+##model validation
+```{r model validation, echo=FALSE}
+
+#SOM_Org
+Err<-resid(RMASOM_Org) 
+Fit<-fitted(RMASOM_Org) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD SOM_Org") #normality?
+qqnorm(Err, ylab="residuals SMD SOM_Org", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_SOM_Org)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_SOM_Org, y=Err, xlab="SMD_SOM_Org", ylab="Residuals")
+
+#SOM_Min
+Err<-resid(RMASOM_Min) 
+Fit<-fitted(RMASOM_Min) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD SOM_Min") #normality?
+qqnorm(Err, ylab="residuals SMD SOM_Min", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_SOM_Min)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_SOM_Min, y=Err, xlab="SMD_SOM_Min", ylab="Residuals")
+
+
+#SOC_Org
+Err<-resid(RMASOC_Org) 
+Fit<-fitted(RMASOC_Org) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD SOC_Org") #normality?
+qqnorm(Err, ylab="residuals SMD SOC_Org", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_SOC_Org)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_SOC_Org, y=Err, xlab="SMD_SOC_Org", ylab="Residuals")
+
+#SOC_Min
+Err<-resid(RMASOC_Min) 
+Fit<-fitted(RMASOC_Min) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD SOC_Min") #normality?
+qqnorm(Err, ylab="residuals SMD SOC_Min", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_SOC_Min)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_SOC_Min, y=Err, xlab="SMD_SOC_Min", ylab="Residuals")
+
+
+#SON_Org
+Err<-resid(RMASON_Org) 
+Fit<-fitted(RMASON_Org) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD SON_Org") #normality?
+qqnorm(Err, ylab="residuals SMD SON_Org", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_SON_Org)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_SON_Org, y=Err, xlab="SMD_SON_Org", ylab="Residuals")
+
+#SON_Min
+Err<-resid(RMASON_Min) 
+Fit<-fitted(RMASON_Min) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD SON_Min") #normality?
+qqnorm(Err, ylab="residuals SMD SON_Min", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_SON_Min)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_SON_Min, y=Err, xlab="SMD_SON_Min", ylab="Residuals")
+
+#CN_Org
+Err<-resid(RMACN_Org) 
+Fit<-fitted(RMACN_Org) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD CN_Org") #normality?
+qqnorm(Err, ylab="residuals SMD CN_Org", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_CN_Org)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_CN_Org, y=Err, xlab="SMD_CN_Org", ylab="Residuals")
+
+#CN_Min
+Err<-resid(RMACN_Min) 
+Fit<-fitted(RMACN_Min) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD CN_Min") #normality?
+qqnorm(Err, ylab="residuals SMD CN_Min", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_CN_Min)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_CN_Min, y=Err, xlab="SMD_CN_Min", ylab="Residuals")
+
+
+#pH_Org
+Err<-resid(RMApH_Org) 
+Fit<-fitted(RMApH_Org) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD pH_Org") #normality?
+qqnorm(Err, ylab="residuals SMD pH_Org", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_pH_Org)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_pH_Org, y=Err, xlab="SMD_pH_Org", ylab="Residuals")
+
+#pH_Min
+Err<-resid(RMApH_Min) 
+Fit<-fitted(RMApH_Min) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD pH_Min") #normality?
+qqnorm(Err, ylab="residuals SMD pH_Min", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_pH_Min)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_pH_Min, y=Err, xlab="SMD_pH_Min", ylab="Residuals")
+
+
+#BD_Org
+Err<-resid(RMABD_Org) 
+Fit<-fitted(RMABD_Org) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD BD_Org") #normality?
+qqnorm(Err, ylab="residuals SMD BD_Org", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_BD_Org)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_BD_Org, y=Err, xlab="SMD_BD_Org", ylab="Residuals")
+
+#BD_Min
+Err<-resid(RMABD_Min) 
+Fit<-fitted(RMABD_Min) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD BD_Min") #normality?
+qqnorm(Err, ylab="residuals SMD BD_Min", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_BD_Min)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_BD_Min, y=Err, xlab="SMD_BD_Min", ylab="Residuals")
+
+
+
+
+
+#OL_D_Plot
+Err<-resid(RMAOL_D_Plot) 
+Fit<-fitted(RMAOL_D_Plot) 
+# Residuals vs fitted
+plot(x=Fit, y=Err, xlab="fitted values", ylab="residuals", main="Residuals vs fitted SMD")
+#Normality of fitted and residuals
+hist(Fit, main="Histogram fitted values SMD OL_D_Plot") #normality?
+qqnorm(Err, ylab="residuals SMD OL_D_Plot", xlab="scores") 
+# profile.rma.mv(RMAAT)
+# Residuals vs explanatory 
+df_sub<-df %>%
+  dplyr::select(Hedges_SMD,Hedges_SMD_VARIANCE,Exp_ID,Observation_ID,Year,SMD_OL_D_Plot)%>%
+  tidyr::drop_na() #... and lets drop incomplete cases
+plot(x=df_sub$SMD_OL_D_Plot, y=Err, xlab="SMD_OL_D_Plot", ylab="Residuals")
+
+
+
+
+
+```
+
+
+##effect plots
+
+### regplot
+
+```{r effect plots}
+
+regplot.rma(RMASOM_Org, mod="SMD_SOM_Org", xlab="SMD_SOM_Org", ylab="Hedges SMD")
+
+regplot.rma(RMASOM_Min, mod="SMD_SOM_Min", xlab="SMD_SOM_Min", ylab="Hedges SMD")
+
+regplot.rma(RMASOC_Org, mod="SMD_SOC_Org", xlab="SMD_SOC_Org", ylab="Hedges SMD")
+
+regplot.rma(RMASOC_Min, mod="SMD_SOC_Min", xlab="SMD_SOC_Min", ylab="Hedges SMD")
+
+regplot.rma(RMASON_Org, mod="SMD_SON_Org", xlab="SMD_SON_Org", ylab="Hedges SMD")
+
+regplot.rma(RMASON_Min, mod="SMD_SON_Min", xlab="SMD_SON_Min", ylab="Hedges SMD")
+
+regplot.rma(RMACN_Org, mod="SMD_CN_Org", xlab="SMD_CN_Org", ylab="Hedges SMD")
+
+regplot.rma(RMACN_Min, mod="SMD_CN_Min", xlab="SMD_CN_Min", ylab="Hedges SMD")
+
+regplot.rma(RMApH_Org, mod="SMD_pH_Org", xlab="SMD_pH_Org", ylab="Hedges SMD")
+
+regplot.rma(RMApH_Min, mod="SMD_pH_Min", xlab="SMD_pH_Min", ylab="Hedges SMD")
+
+regplot.rma(RMABD_Org, mod="SMD_BD_Org", xlab="SMD_BD_Org", ylab="Hedges SMD")
+
+regplot.rma(RMABD_Min, mod="SMD_BD_Min", xlab="SMD_BD_Min", ylab="Hedges SMD")
+
+regplot.rma(RMAOL_D_Plot, mod="SMD_OL_D_Plot", xlab="SMD_OL_D_Plot", ylab="Hedges SMD")
+
+
+```
+# Comment by Flavia: Despite from maybe pH_Min and BD_Min, I don't see any interesting results.
+
+### manuscript (only sign drivers)
+#### SMD_SON_Org
+```{r SMD_SON_Org, echo=FALSE}
+# df #just one factor so he will only use observations available for that factor (no need to subsect)
+
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-rma.mv(Hedges_SMD,
+                       Hedges_SMD_VARIANCE,
+                       data=df,
+                       random = list(~ 1 | Exp_ID/Observation_ID, ~ Year | Exp_ID),
+                       struct="CAR",
+                       mods= ~   SMD_SON_Org  )
+# model
+
+
+
+# Extract regression line from the model
+coef(model)
+# coef(summary(RMASOILCSTOCK))
+# intrcpt SMD_SON_Org 
+# 0.5325743299 0.0003941625 
+intercept<-coef(model)[[1]]
+slope<-coef(model)[[2]]
+Qm<-model$QM
+p_value<-model$pval[2]
+N<-model$k
+
+###### make predictions
+
+#for which x-values?
+SMD_SON_Orgmin<-min(df$SMD_SON_Org, na.rm=T)
+SMD_SON_Orgmax<-max(df$SMD_SON_Org, na.rm=T)
+SMD_SON_Orgmean<-mean(df$SMD_SON_Org, na.rm=T)
+SMD_SON_Orgsd<-sd(df$SMD_SON_Org, na.rm=T)
+
+#CIs https://www.r-bloggers.com/confidence-intervals-for-prediction-in-glmms/
+# https://search.r-project.org/CRAN/refmans/metafor/html/predict.rma.html
+predict<-as.data.frame(predict(model, newmods=cbind(seq(SMD_SON_Orgmin, SMD_SON_Orgmax, length=20)), addx=TRUE))
+predict<-dplyr::rename(predict,any_of(c("newmods"="X.SMD_SON_Org")))   # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+# names(predict)
+
+#colorblind friendly figures!
+ cbPalette <- c("#999999", "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7")
+ # 1 grijs 2 oranje 3 blauw 4 groen 5 geel 6 blauw 7 feloranje, 8 roze
+# http://www.cookbook-r.com/Graphs/Colors_(ggplot2)/#:~:text=Solution,not%20friendly%20for%20colorblind%20viewers.
+ 
+
+#Model output to add to the figure as label
+  eqn <- sprintf(
+    "italic(y) == %.3g + %.3g * italic(x) * ',' ~~ italic(Qm) ~ '=' ~ %.2g * ',' ~~ italic(p) ~ '=' ~ %.1g",
+    intercept,
+    slope,
+    Qm,
+    p_value
+  )
+  
+  parse(text = eqn)
+  eqn
+# https://r-graphics.org/recipe-scatter-fitlines-text  CHECK THIS SITE IF ALSO WANT TO ADD R²/p BEHIND, NOW ADDED QM INSTEAD
+  
+   eqn2 <- sprintf(
+    "italic(N) == %.0f",
+   N
+  )
+  
+  parse(text = eqn2)
+  eqn2
+  
+  
+  
+  
+  
+  
+ ######### FIGURE #######
+ pdf(file.path(output_data_dir, "Ext_Fig_3_c_daily.pdf"), width=10, height=10) # CHANGES: added output_data_dir path
+#ACTUAL DATA
+ggplot() +
+  geom_point(data=df, mapping=aes(x=SMD_SON_Org, y=Hedges_SMD), size=(1/sqrt(df$Hedges_SMD_VARIANCE)), shape=21, fill=cbPalette[1]) +
+
+ 
+#MODEL RESULTS
+   geom_line(color='black', data=predict, aes(x=newmods, y=pred), linewidth=0.6)+ #regression line toevoegen obv predictions rma.mv object  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_ribbon(data=predict, aes(x=newmods, ymin=ci.lb, ymax=ci.ub), linetype=2, alpha=0.1, color=cbPalette[1])+ #ribbon line confidence interval toevoegen
+ 
+#FORMATTING
+  # ggtitle("Soil C stock +- 95%CI") +
+  # scale_y_continuous(limits = c(-1.4,2.25), breaks=c(-2,-1,0,1,2,3))+
+  # scale_x_continuous(limits = c(40,185))+
+
+  
+  # ggtitle("Zone (Mean SMD + 95%-CI)") +
+  ylab("ER Hedges SMD") +
+  xlab("SMD TN Organic layer")+#TO DO MANUAL: 
+  geom_hline(yintercept=0.8, linetype="dashed", color = cbPalette[7], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.5, linetype="dashed", color = cbPalette[2], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.2, linetype="dashed", color = cbPalette[5], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0, linetype="dashed", color = "black", linewidth=2)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.2, linetype="dashed", color = cbPalette[1], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.5, linetype="dashed", color = cbPalette[3], linewidth=0.6)+     # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.8, linetype="dashed", color = cbPalette[6], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  geom_vline(xintercept=0, linetype="dashed",color = "grey", linewidth=0.4)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  
+  theme_classic()+
+ theme(text = element_text(size = 22), plot.title = element_text(hjust = 0.5), plot.margin=unit(c(1.2,1.2,1.2,1.2),"cm"),axis.text=element_text(size=rel(1.1))) +
+  
+  # annotate("text", x=105, y=-1.4, label= "y=0.7-0.0005*x, Qm=4.2, p-val=0.04*, R²=0.17", size=8) #when I did it manual
+annotate("text",  x = SMD_SON_Orgmin, y = -1, label = eqn, parse = TRUE, hjust = 0, size=8  )+ 
+annotate("text",  x = SMD_SON_Orgmin, y = 2, label = eqn2, parse = TRUE, hjust = 0, size=8  )
+
+# https://stackoverflow.com/questions/28755576/add-text-to-ggplot
+# hjust and vjust explanation: https://stackoverflow.com/questions/7263849/what-do-hjust-and-vjust-do-when-making-a-plot-using-ggplot
+dev.off()
+
+```
+
+#### SMD_SON_Min
+```{r SMD_SON_Min, echo=FALSE}
+# df #just one factor so he will only use observations available for that factor (no need to subsect)
+
+# CHANGE ----------------------------------------
+
+# model<-rma.mv(Hedges_SMD,
+#                       Hedges_SMD_VARIANCE,
+#                       data=df,
+#                       random = list(~ 1 | Exp_ID/Observation_ID, ~ Year | Exp_ID),
+#                       struct="CAR",
+#                       mods= ~   SMD_SON_Min  )
+
+# This model doesn't converge, so we're changing the optimizer
+
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-rma.mv(Hedges_SMD,
+                       Hedges_SMD_VARIANCE,
+                       data=df,
+                       random = list(~ 1 | Exp_ID/Observation_ID, ~ Year | Exp_ID),
+                       struct="CAR",
+                       mods= ~   SMD_SON_Min,
+                       control=list(optimizer="optim"))
+
+# model
+
+
+
+# Extract regression line from the model
+coef(model)
+# coef(summary(RMASOILCSTOCK))
+# intrcpt SMD_SON_Min 
+# 0.5325743299 0.0003941625 
+intercept<-coef(model)[[1]]
+slope<-coef(model)[[2]]
+Qm<-model$QM
+p_value<-model$pval[2]
+N<-model$k
+
+###### make predictions
+
+#for which x-values?
+SMD_SON_Minmin<-min(df$SMD_SON_Min, na.rm=T)
+SMD_SON_Minmax<-max(df$SMD_SON_Min, na.rm=T)
+SMD_SON_Minmean<-mean(df$SMD_SON_Min, na.rm=T)
+SMD_SON_Minsd<-sd(df$SMD_SON_Min, na.rm=T)
+
+#CIs https://www.r-bloggers.com/confidence-intervals-for-prediction-in-glmms/
+# https://search.r-project.org/CRAN/refmans/metafor/html/predict.rma.html
+predict<-as.data.frame(predict(model, newmods=cbind(seq(SMD_SON_Minmin, SMD_SON_Minmax, length=20)), addx=TRUE))
+predict<-dplyr::rename(predict,any_of(c("newmods"="X.SMD_SON_Min")))   # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+# names(predict)
+
+#colorblind friendly figures!
+ cbPalette <- c("#999999", "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7")
+ # 1 grijs 2 oranje 3 blauw 4 groen 5 geel 6 blauw 7 feloranje, 8 roze
+# http://www.cookbook-r.com/Graphs/Colors_(ggplot2)/#:~:text=Solution,not%20friendly%20for%20colorblind%20viewers.
+ 
+
+#Model output to add to the figure as label
+  eqn <- sprintf(
+    "italic(y) == %.3g + %.3g * italic(x) * ',' ~~ italic(Qm) ~ '=' ~ %.2g * ',' ~~ italic(p) ~ '=' ~ %.1g",
+    intercept,
+    slope,
+    Qm,
+    p_value
+  )
+  
+  parse(text = eqn)
+  eqn
+# https://r-graphics.org/recipe-scatter-fitlines-text  CHECK THIS SITE IF ALSO WANT TO ADD R²/p BEHIND, NOW ADDED QM INSTEAD
+  
+   eqn2 <- sprintf(
+    "italic(N) == %.0f",
+   N
+  )
+  
+  parse(text = eqn2)
+  eqn2
+  
+  
+  
+  
+  
+  
+ ######### FIGURE #######
+ pdf(file.path(output_data_dir, "Fig_4_a_daily.pdf"), width=10, height=10) # CHANGES: added output_data_dir path
+#ACTUAL DATA
+ggplot() +
+  geom_point(data=df, mapping=aes(x=SMD_SON_Min, y=Hedges_SMD), size=(1/sqrt(df$Hedges_SMD_VARIANCE)), shape=21, fill=cbPalette[1]) +
+
+ 
+#MODEL RESULTS
+   geom_line(color='black', data=predict, aes(x=newmods, y=pred), linewidth=0.6)+ #regression line toevoegen obv predictions rma.mv object  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_ribbon(data=predict, aes(x=newmods, ymin=ci.lb, ymax=ci.ub), linetype=2, alpha=0.1, color=cbPalette[1])+ #ribbon line confidence interval toevoegen
+ 
+#FORMATTING
+  # ggtitle("Soil C stock +- 95%CI") +
+  # scale_y_continuous(limits = c(-1.4,2.25), breaks=c(-2,-1,0,1,2,3))+
+  # scale_x_continuous(limits = c(40,185))+
+
+  
+  # ggtitle("Zone (Mean SMD + 95%-CI)") +
+  ylab("ER Hedges SMD") +
+  xlab("SMD TN Mineral layer")+#TO DO MANUAL: 
+  geom_hline(yintercept=0.8, linetype="dashed", color = cbPalette[7], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.5, linetype="dashed", color = cbPalette[2], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.2, linetype="dashed", color = cbPalette[5], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0, linetype="dashed", color = "black", linewidth=2)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.2, linetype="dashed", color = cbPalette[1], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.5, linetype="dashed", color = cbPalette[3], linewidth=0.6)+     # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.8, linetype="dashed", color = cbPalette[6], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  geom_vline(xintercept=0, linetype="dashed",color = "grey", linewidth=0.4)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  
+  theme_classic()+
+ theme(text = element_text(size = 22), plot.title = element_text(hjust = 0.5), plot.margin=unit(c(1.2,1.2,1.2,1.2),"cm"),axis.text=element_text(size=rel(1.1))) +
+  
+  # annotate("text", x=105, y=-1.4, label= "y=0.7-0.0005*x, Qm=4.2, p-val=0.04*, R²=0.17", size=8) #when I did it manual
+annotate("text",  x = SMD_SON_Minmin, y = -1, label = eqn, parse = TRUE, hjust = 0, size=8  )+ 
+annotate("text",  x = SMD_SON_Minmin, y = 2, label = eqn2, parse = TRUE, hjust = 0, size=8  )
+
+# https://stackoverflow.com/questions/28755576/add-text-to-ggplot
+# hjust and vjust explanation: https://stackoverflow.com/questions/7263849/what-do-hjust-and-vjust-do-when-making-a-plot-using-ggplot
+dev.off()
+
+```
+#### SMD_CN_Min
+```{r SMD_CN_Min, echo=FALSE}
+# df #just one factor so he will only use observations available for that factor (no need to subsect)
+
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-rma.mv(Hedges_SMD,
+                       Hedges_SMD_VARIANCE,
+                       data=df,
+                       random = list(~ 1 | Exp_ID/Observation_ID, ~ Year | Exp_ID),
+                       struct="CAR",
+                       mods= ~   SMD_CN_Min , control=list(iter.max=500, rel.tol=1e-8) )
+# model
+
+
+
+# Extract regression line from the model
+coef(model)
+# coef(summary(RMASOILCSTOCK))
+# intrcpt SMD_CN_Min 
+# 0.5325743299 0.0003941625 
+intercept<-coef(model)[[1]]
+slope<-coef(model)[[2]]
+Qm<-model$QM
+p_value<-model$pval[2]
+N<-model$k
+
+###### make predictions
+
+#for which x-values?
+SMD_CN_Minmin<-min(df$SMD_CN_Min, na.rm=T)
+SMD_CN_Minmax<-max(df$SMD_CN_Min, na.rm=T)
+SMD_CN_Minmean<-mean(df$SMD_CN_Min, na.rm=T)
+SMD_CN_Minsd<-sd(df$SMD_CN_Min, na.rm=T)
+
+#CIs https://www.r-bloggers.com/confidence-intervals-for-prediction-in-glmms/
+# https://search.r-project.org/CRAN/refmans/metafor/html/predict.rma.html
+predict<-as.data.frame(predict(model, newmods=cbind(seq(SMD_CN_Minmin, SMD_CN_Minmax, length=20)), addx=TRUE))
+predict<-dplyr::rename(predict,any_of(c("newmods"="X.SMD_CN_Min")))   # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+# names(predict)
+
+#colorblind friendly figures!
+ cbPalette <- c("#999999", "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7")
+ # 1 grijs 2 oranje 3 blauw 4 groen 5 geel 6 blauw 7 feloranje, 8 roze
+# http://www.cookbook-r.com/Graphs/Colors_(ggplot2)/#:~:text=Solution,not%20friendly%20for%20colorblind%20viewers.
+ 
+
+#Model output to add to the figure as label
+  eqn <- sprintf(
+    "italic(y) == %.3g + %.3g * italic(x) * ',' ~~ italic(Qm) ~ '=' ~ %.2g * ',' ~~ italic(p) ~ '=' ~ %.1g",
+    intercept,
+    slope,
+    Qm,
+    p_value
+  )
+  
+  parse(text = eqn)
+  eqn
+# https://r-graphics.org/recipe-scatter-fitlines-text  CHECK THIS SITE IF ALSO WANT TO ADD R²/p BEHIND, NOW ADDED QM INSTEAD
+  
+   eqn2 <- sprintf(
+    "italic(N) == %.0f",
+   N
+  )
+  
+  parse(text = eqn2)
+  eqn2
+  
+  
+  
+  
+  
+  
+ ######### FIGURE #######
+ pdf(file.path(output_data_dir, "Ext_Fig_3_b_daily.pdf"), width=10, height=10) # CHANGES: added output_data_dir path
+#ACTUAL DATA
+ggplot() +
+  geom_point(data=df, mapping=aes(x=SMD_CN_Min, y=Hedges_SMD), size=(1/sqrt(df$Hedges_SMD_VARIANCE)), shape=21, fill=cbPalette[1]) +
+
+ 
+#MODEL RESULTS
+   geom_line(color='black', data=predict, aes(x=newmods, y=pred), linewidth=0.6)+ #regression line toevoegen obv predictions rma.mv object  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_ribbon(data=predict, aes(x=newmods, ymin=ci.lb, ymax=ci.ub), linetype=2, alpha=0.1, color=cbPalette[1])+ #ribbon line confidence interval toevoegen
+ 
+#FORMATTING
+  # ggtitle("Soil C stock +- 95%CI") +
+  # scale_y_continuous(limits = c(-1.4,2.25), breaks=c(-2,-1,0,1,2,3))+
+  # scale_x_continuous(limits = c(40,185))+
+
+  
+  # ggtitle("Zone (Mean SMD + 95%-CI)") +
+  ylab("ER Hedges SMD") +
+  xlab("SMD CN-ratio Mineral layer")+#TO DO MANUAL: 
+  geom_hline(yintercept=0.8, linetype="dashed", color = cbPalette[7], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.5, linetype="dashed", color = cbPalette[2], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.2, linetype="dashed", color = cbPalette[5], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0, linetype="dashed", color = "black", linewidth=2)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.2, linetype="dashed", color = cbPalette[1], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.5, linetype="dashed", color = cbPalette[3], linewidth=0.6)+     # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.8, linetype="dashed", color = cbPalette[6], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  geom_vline(xintercept=0, linetype="dashed",color = "grey", linewidth=0.4)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  
+  theme_classic()+
+ theme(text = element_text(size = 22), plot.title = element_text(hjust = 0.5), plot.margin=unit(c(1.2,1.2,1.2,1.2),"cm"),axis.text=element_text(size=rel(1.1))) +
+  
+  # annotate("text", x=105, y=-1.4, label= "y=0.7-0.0005*x, Qm=4.2, p-val=0.04*, R²=0.17", size=8) #when I did it manual
+annotate("text",  x = SMD_CN_Minmin, y = -1, label = eqn, parse = TRUE, hjust = 0, size=8  )+ 
+annotate("text",  x = SMD_CN_Minmin, y = 2, label = eqn2, parse = TRUE, hjust = 0, size=8  )
+
+# https://stackoverflow.com/questions/28755576/add-text-to-ggplot
+# hjust and vjust explanation: https://stackoverflow.com/questions/7263849/what-do-hjust-and-vjust-do-when-making-a-plot-using-ggplot
+dev.off()
+
+```
+#### SMD_pH_Min
+```{r SMD_pH_Min, echo=FALSE}
+# df #just one factor so he will only use observations available for that factor (no need to subsect)
+
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-rma.mv(Hedges_SMD,
+                       Hedges_SMD_VARIANCE,
+                       data=df,
+                       random = list(~ 1 | Exp_ID/Observation_ID, ~ Year | Exp_ID),
+                       struct="CAR",
+                       mods= ~   SMD_pH_Min  )
+# model
+
+
+
+# Extract regression line from the model
+coef(model)
+# coef(summary(RMASOILCSTOCK))
+# intrcpt SMD_pH_Min 
+# 0.5325743299 0.0003941625 
+intercept<-coef(model)[[1]]
+slope<-coef(model)[[2]]
+Qm<-model$QM
+p_value<-model$pval[2]
+N<-model$k
+
+###### make predictions
+
+#for which x-values?
+SMD_pH_Minmin<-min(df$SMD_pH_Min, na.rm=T)
+SMD_pH_Minmax<-max(df$SMD_pH_Min, na.rm=T)
+SMD_pH_Minmean<-mean(df$SMD_pH_Min, na.rm=T)
+SMD_pH_Minsd<-sd(df$SMD_pH_Min, na.rm=T)
+
+#CIs https://www.r-bloggers.com/confidence-intervals-for-prediction-in-glmms/
+# https://search.r-project.org/CRAN/refmans/metafor/html/predict.rma.html
+predict<-as.data.frame(predict(model, newmods=cbind(seq(SMD_pH_Minmin, SMD_pH_Minmax, length=20)), addx=TRUE))
+predict<-dplyr::rename(predict,any_of(c("newmods"="X.SMD_pH_Min")))   # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+# names(predict)
+
+#colorblind friendly figures!
+ cbPalette <- c("#999999", "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7")
+ # 1 grijs 2 oranje 3 blauw 4 groen 5 geel 6 blauw 7 feloranje, 8 roze
+# http://www.cookbook-r.com/Graphs/Colors_(ggplot2)/#:~:text=Solution,not%20friendly%20for%20colorblind%20viewers.
+ 
+
+#Model output to add to the figure as label
+  eqn <- sprintf(
+    "italic(y) == %.3g + %.3g * italic(x) * ',' ~~ italic(Qm) ~ '=' ~ %.2g * ',' ~~ italic(p) ~ '=' ~ %.1g",
+    intercept,
+    slope,
+    Qm,
+    p_value
+  )
+  
+  parse(text = eqn)
+  eqn
+# https://r-graphics.org/recipe-scatter-fitlines-text  CHECK THIS SITE IF ALSO WANT TO ADD R²/p BEHIND, NOW ADDED QM INSTEAD
+  
+   eqn2 <- sprintf(
+    "italic(N) == %.0f",
+   N
+  )
+  
+  parse(text = eqn2)
+  eqn2
+  
+  
+  
+  
+  
+  
+ ######### FIGURE #######
+ pdf(file.path(output_data_dir, "Fig_4_b_daily.pdf"), width=10, height=10) # CHANGES: added output_data_dir path
+#ACTUAL DATA
+ggplot() +
+  geom_point(data=df, mapping=aes(x=SMD_pH_Min, y=Hedges_SMD), size=(1/sqrt(df$Hedges_SMD_VARIANCE)), shape=21, fill=cbPalette[1]) +
+
+ 
+#MODEL RESULTS
+   geom_line(color='black', data=predict, aes(x=newmods, y=pred), linewidth=0.6)+ #regression line toevoegen obv predictions rma.mv object  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_ribbon(data=predict, aes(x=newmods, ymin=ci.lb, ymax=ci.ub), linetype=2, alpha=0.1, color=cbPalette[1])+ #ribbon line confidence interval toevoegen
+ 
+#FORMATTING
+  # ggtitle("Soil C stock +- 95%CI") +
+  # scale_y_continuous(limits = c(-1.4,2.25), breaks=c(-2,-1,0,1,2,3))+
+  # scale_x_continuous(limits = c(40,185))+
+
+  
+  # ggtitle("Zone (Mean SMD + 95%-CI)") +
+  ylab("ER Hedges SMD") +
+  xlab("SMD pH Mineral layer")+#TO DO MANUAL: 
+  geom_hline(yintercept=0.8, linetype="dashed", color = cbPalette[7], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.5, linetype="dashed", color = cbPalette[2], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.2, linetype="dashed", color = cbPalette[5], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0, linetype="dashed", color = "black", linewidth=2)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.2, linetype="dashed", color = cbPalette[1], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.5, linetype="dashed", color = cbPalette[3], linewidth=0.6)+     # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.8, linetype="dashed", color = cbPalette[6], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  geom_vline(xintercept=0, linetype="dashed",color = "grey", linewidth=0.4)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  
+  theme_classic()+
+ theme(text = element_text(size = 22), plot.title = element_text(hjust = 0.5), plot.margin=unit(c(1.2,1.2,1.2,1.2),"cm"),axis.text=element_text(size=rel(1.1))) +
+  
+  # annotate("text", x=105, y=-1.4, label= "y=0.7-0.0005*x, Qm=4.2, p-val=0.04*, R²=0.17", size=8) #when I did it manual
+annotate("text",  x = SMD_pH_Minmin, y = -1, label = eqn, parse = TRUE, hjust = 0, size=8  )+ 
+annotate("text",  x = SMD_pH_Minmin, y = 2, label = eqn2, parse = TRUE, hjust = 0, size=8  )
+
+# https://stackoverflow.com/questions/28755576/add-text-to-ggplot
+# hjust and vjust explanation: https://stackoverflow.com/questions/7263849/what-do-hjust-and-vjust-do-when-making-a-plot-using-ggplot
+dev.off()
+
+```
+#### SMD_BD_Min
+```{r SMD_BD_Min, echo=FALSE}
+# df #just one factor so he will only use observations available for that factor (no need to subsect)
+
+suppressWarnings(rm(model))  # CHANGES (12 Dec 2026): remove old object first, so if the next fit fails the output says 'not found' instead of silently re-printing the previous model + Claude
+model<-rma.mv(Hedges_SMD,
+                       Hedges_SMD_VARIANCE,
+                       data=df,
+                       random = list(~ 1 | Exp_ID/Observation_ID, ~ Year | Exp_ID),
+                       struct="CAR",
+                       mods= ~   SMD_BD_Min  )
+# model
+
+
+
+# Extract regression line from the model
+coef(model)
+# coef(summary(RMASOILCSTOCK))
+# intrcpt SMD_BD_Min 
+# 0.5325743299 0.0003941625 
+intercept<-coef(model)[[1]]
+slope<-coef(model)[[2]]
+Qm<-model$QM
+p_value<-model$pval[2]
+N<-model$k
+
+###### make predictions
+
+#for which x-values?
+SMD_BD_Minmin<-min(df$SMD_BD_Min, na.rm=T)
+SMD_BD_Minmax<-max(df$SMD_BD_Min, na.rm=T)
+SMD_BD_Minmean<-mean(df$SMD_BD_Min, na.rm=T)
+SMD_BD_Minsd<-sd(df$SMD_BD_Min, na.rm=T)
+
+#CIs https://www.r-bloggers.com/confidence-intervals-for-prediction-in-glmms/
+# https://search.r-project.org/CRAN/refmans/metafor/html/predict.rma.html
+predict<-as.data.frame(predict(model, newmods=cbind(seq(SMD_BD_Minmin, SMD_BD_Minmax, length=20)), addx=TRUE))
+predict<-dplyr::rename(predict,any_of(c("newmods"="X.SMD_BD_Min")))   # CHANGES: plyr::rename -> dplyr::rename (new = old); plyr removed
+# names(predict)
+
+#colorblind friendly figures!
+ cbPalette <- c("#999999", "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7")
+ # 1 grijs 2 oranje 3 blauw 4 groen 5 geel 6 blauw 7 feloranje, 8 roze
+# http://www.cookbook-r.com/Graphs/Colors_(ggplot2)/#:~:text=Solution,not%20friendly%20for%20colorblind%20viewers.
+ 
+
+#Model output to add to the figure as label
+  eqn <- sprintf(
+    "italic(y) == %.3g + %.3g * italic(x) * ',' ~~ italic(Qm) ~ '=' ~ %.2g * ',' ~~ italic(p) ~ '=' ~ %.1g",
+    intercept,
+    slope,
+    Qm,
+    p_value
+  )
+  
+  parse(text = eqn)
+  eqn
+# https://r-graphics.org/recipe-scatter-fitlines-text  CHECK THIS SITE IF ALSO WANT TO ADD R²/p BEHIND, NOW ADDED QM INSTEAD
+  
+   eqn2 <- sprintf(
+    "italic(N) == %.0f",
+   N
+  )
+  
+  parse(text = eqn2)
+  eqn2
+  
+  
+
+  
+  
+  
+  
+ ######### FIGURE #######
+ pdf(file.path(output_data_dir, "Ext_Fig_3_a_daily.pdf"), width=10, height=10) # CHANGES: added output_data_dir path
+#ACTUAL DATA
+ggplot() +
+  geom_point(data=df, mapping=aes(x=SMD_BD_Min, y=Hedges_SMD), size=(1/sqrt(df$Hedges_SMD_VARIANCE)), shape=21, fill=cbPalette[1]) +
+
+ 
+#MODEL RESULTS
+   geom_line(color='black', data=predict, aes(x=newmods, y=pred), linewidth=0.6)+ #regression line toevoegen obv predictions rma.mv object  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_ribbon(data=predict, aes(x=newmods, ymin=ci.lb, ymax=ci.ub), linetype=2, alpha=0.1, color=cbPalette[1])+ #ribbon line confidence interval toevoegen
+ 
+#FORMATTING
+  # ggtitle("Soil C stock +- 95%CI") +
+  # scale_y_continuous(limits = c(-1.4,2.25), breaks=c(-2,-1,0,1,2,3))+
+  # scale_x_continuous(limits = c(40,185))+
+
+  
+  # ggtitle("Zone (Mean SMD + 95%-CI)") +
+  ylab("ER Hedges SMD") +
+  xlab("SMD BD Mineral layer")+#TO DO MANUAL: 
+  geom_hline(yintercept=0.8, linetype="dashed", color = cbPalette[7], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.5, linetype="dashed", color = cbPalette[2], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0.2, linetype="dashed", color = cbPalette[5], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=0, linetype="dashed", color = "black", linewidth=2)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.2, linetype="dashed", color = cbPalette[1], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.5, linetype="dashed", color = cbPalette[3], linewidth=0.6)+     # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+  geom_hline(yintercept=-0.8, linetype="dashed", color = cbPalette[6], linewidth=0.6)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  geom_vline(xintercept=0, linetype="dashed",color = "grey", linewidth=0.4)+  # CHANGES: ggplot2 >=3.4 uses linewidth instead of size for lines
+
+  
+  theme_classic()+
+ theme(text = element_text(size = 22), plot.title = element_text(hjust = 0.5), plot.margin=unit(c(1.2,1.2,1.2,1.2),"cm"),axis.text=element_text(size=rel(1.1))) +
+  
+  # annotate("text", x=105, y=-1.4, label= "y=0.7-0.0005*x, Qm=4.2, p-val=0.04*, R²=0.17", size=8) #when I did it manual
+annotate("text",  x = SMD_BD_Minmin, y = -1, label = eqn, parse = TRUE, hjust = 0, size=8  )+ 
+annotate("text",  x = SMD_BD_Minmin, y = 2, label = eqn2, parse = TRUE, hjust = 0, size=8  )
+
+# https://stackoverflow.com/questions/28755576/add-text-to-ggplot
+# hjust and vjust explanation: https://stackoverflow.com/questions/7263849/what-do-hjust-and-vjust-do-when-making-a-plot-using-ggplot
+dev.off()
+
+```
+# Comment by Flavia: Excited how it's gonna like like with different weights.
