@@ -1,6 +1,7 @@
 library(dplyr)
 library(lubridate)
 library(ggplot2)
+library(slider)
 
 Tundra_Flux_raw <- readRDS(file.path(data_dir, "Tundra_Flux_raw_v1.rds"))
 df1 <- read.csv(file.path(data_dir, "df_1.csv"), stringsAsFactors = FALSE)
@@ -457,7 +458,147 @@ common_vars <- names(df1_new)[
     paste0(names(df1_new), "_new") %in% names(df1_new)
 ]
 
-df1_final <- df1_new
+
+# detecting if filled df1 values are outliers compared to TF and set them NA
+# this might have happened since SOC and SON have a decimal point shift in the data sources
+
+df1_final <- df1_new %>%
+  group_by(
+    across(all_of(setdiff(daily_group_vars, "Date")))
+  ) %>%
+  arrange(Date, .by_group = TRUE)
+
+df1_outliers <- data.frame()
+
+
+for (var in common_vars) {
+  
+  new_var <- paste0(var, "_new")
+  
+  # Only check measurement variables, not observation counts
+  if (!grepl("^n_", var)) {
+    
+    df1_final <- df1_final %>%
+      mutate(
+        
+        # Moving mean based exclusively on Tundra_Flux
+        .local_mean = slider::slide_index_dbl(
+          .data[[new_var]],
+          .i = Date,
+          .f = ~ if (all(is.na(.x))) {
+            NA_real_
+          } else {
+            mean(.x, na.rm = TRUE)
+          },
+          .before = 5,
+          .after = 5
+        ),
+        
+        # Moving standard deviation based exclusively on TF
+        .local_sd = slider::slide_index_dbl(
+          .data[[new_var]],
+          .i = Date,
+          .f = ~ if (sum(!is.na(.x)) < 2) {
+            NA_real_
+          } else {
+            sd(.x, na.rm = TRUE)
+          },
+          .before = 5,
+          .after = 5
+        ),
+        
+        # Identify outliers from df1
+        .outlier = is.na(.data[[new_var]]) &
+          !is.na(.data[[var]]) &
+          !is.na(.local_sd) &
+          abs(.data[[var]] - .local_mean) > 3 * .local_sd,
+        
+        # Remove outliers from df1
+        !!rlang::sym(var) := if_else(
+          .outlier,
+          NA_real_,
+          .data[[var]]
+        )
+      )
+    
+    # Save rejected values
+    rejected <- df1_final %>%
+      ungroup() %>%
+      filter(.outlier) %>%
+      transmute(
+        across(all_of(daily_group_vars)),
+        Variable = var,
+        df1_value = .data[[var]],
+        TF_moving_mean = .local_mean,
+        TF_moving_sd = .local_sd,
+        Deviation_SD = abs(.data[[var]] - .local_mean) / .local_sd
+      )
+    
+    df1_outliers <- bind_rows(
+      df1_outliers,
+      rejected
+    )
+    
+    # Remove temporary columns
+    df1_final <- df1_final %>%
+      dplyr::select(-.local_mean, -.local_sd, -.outlier)
+  }
+}
+
+df1_final <- df1_final %>%
+  ungroup()
+
+
+
+# Calculate data source for each variable
+data_source_summary <- bind_rows(
+  
+  lapply(common_vars, function(var) {
+    
+    new_var <- paste0(var, "_new")
+    
+    tibble(
+      Dataset_ID = df1_final$Dataset_ID,
+      Variable = var,
+      Source = case_when(
+        !is.na(df1_final[[new_var]]) ~ "Tundra_Flux",
+        is.na(df1_final[[new_var]]) & !is.na(df1_final[[var]]) ~ "df1",
+        TRUE ~ NA_character_
+      )
+    )
+  })
+  
+) %>%
+  filter(!is.na(Source)) %>%
+  count(Dataset_ID, Variable, Source, name = "n") %>%
+  group_by(Dataset_ID, Variable) %>%
+  mutate(
+    Total = sum(n),
+    Percentage = n / Total * 100
+  ) %>%
+  ungroup()
+
+overall_source_summary <- data_source_summary %>%
+  group_by(Source) %>%
+  summarise(
+    n = sum(n),
+    Percentage = n / sum(data_source_summary$n) * 100,
+    .groups = "drop"
+  )
+
+dataset_source_summary <- data_source_summary %>%
+  group_by(Dataset_ID, Source) %>%
+  summarise(
+    n = sum(n),
+    .groups = "drop"
+  ) %>%
+  group_by(Dataset_ID) %>%
+  mutate(
+    Total = sum(n),
+    Percentage = n / Total * 100
+  ) %>%
+  ungroup()
+
 
 for (var in common_vars) {
   
@@ -513,5 +654,3 @@ ggplot(df1_final, aes(x = reorder(Exp_ID, n_gC_CO2, FUN = median),
     title = "Daily CO2 measurement counts by experiment"
   ) +
   theme_bw()
-
-## include calculation on how much of the data is coming from which source
